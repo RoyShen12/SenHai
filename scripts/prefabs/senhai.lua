@@ -880,9 +880,9 @@ local function OnGetItemFromPlayer(inst, giver, item)
       ReportLevel(inst, giver, "  +" .. exp_get)
     end
 
-    if inst.level:value() > old_level then
-      has_level_up = true
-    end
+    -- if inst.level:value() > old_level then
+    --   has_level_up = true
+    -- end
   end
 
   local level = inst.level:value()
