@@ -54,7 +54,7 @@ description = [[
 项目地址: https://github.com/RoyShen12/SenHai
 ]]
 author = "Roy Shen"
-version = "2.0.8"
+version = "2.0.9"
 forumthread = ""
 dst_compatible = true              --兼容联机
 dont_starve_compatible = false     --不兼容单机
@@ -84,12 +84,15 @@ configuration_options = {
     default = true,
   },
   -- { name = "Title", label = "", options = { { description = "", data = "" } }, default = "" },
-  -- {
-  --   name = "Title",
-  --   label = "拾取",
-  --   options = { { description = "", data = "" } },
-  --   default = "",
-  -- },
+  {
+    name = "enablePick",
+    label = "开启拾取和采摘",
+    options = {
+      { description = yes, data = true },
+      { description = no,  data = false },
+    },
+    default = false,
+  },
   {
     name = "mode",
     label = "数值难度",

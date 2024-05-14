@@ -134,7 +134,8 @@
         "RECIPETABS",
         "TECH",
         "AddRecipe2",
-        "SenHaiNumerical"
+        "SenHaiNumerical",
+        "SenHaiEnablePick"
     ],
     "lua.targetVersion": "5.1",
     "search.exclude": {

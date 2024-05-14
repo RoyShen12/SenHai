@@ -114,6 +114,7 @@ local mode_modifier = GetModConfigData("mode")
 GLOBAL.SenHaiNumerical = function(level)
   return numerical.GetPropertyWithLevel(level, mode_modifier)
 end
+GLOBAL.SenHaiEnablePick = GetModConfigData("enablePick")
 
 AddPrefabPostInit(
   "armorruins",

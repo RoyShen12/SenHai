@@ -381,6 +381,10 @@ local PickUpMustTags = { "_inventoryitem" }
 local PickUpCD = 0.1
 
 local function autoPickup(inst, owner)
+  if not SenHaiEnablePick then
+    return
+  end
+
   if owner == nil or owner.components.inventory == nil then
     return
   end
