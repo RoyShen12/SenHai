@@ -1,67 +1,140 @@
-local assets = {
-  Asset("ANIM", "anim/staff_projectile.zip")
+local Helper = require("common-helper")
+
+local pig_assets = {
+    Asset("ANIM", "anim/senhai_projectile.zip"),
 }
 
-local ice_prefabs = {
-  "shatter"
+local web_assets = {
+    Asset("ANIM", "anim/senhai_web_proj.zip"),
 }
 
-local function OnHitIce(inst, owner, target)
-  if target:IsValid() and not target:HasTag("freezable") then
-    local fx = SpawnPrefab("shatter")
-    fx.Transform:SetPosition(target.Transform:GetWorldPosition())
-    fx.components.shatterfx:SetLevel(2)
-  end
+local pig_prefabs = {
+    "senhai_impact_fx",
+}
 
-  inst:Remove()
+local web_prefabs = {
+    "icing_splash_fx_med",
+}
+
+local function OnHitPig(inst, owner, target)
+    local hx, hy, hz = inst.Transform:GetWorldPosition()
+    if target ~= nil and target:IsValid() then
+        hx, hy, hz = target.Transform:GetWorldPosition()
+    end
+
+    -- 命中瞬间在目标身上炸开超大华丽的定稿 B：四翼红金猪头法阵！独立播放 0.40s，完全不拖慢攻速！
+    local fx = SpawnPrefab("senhai_impact_fx")
+    if fx ~= nil then
+        fx.Transform:SetPosition(hx, hy + 1.25, hz)
+        fx.Transform:SetScale(1.32, 1.32, 1.32)
+    end
+
+    inst:Remove()
 end
 
-local function common(anim, bloom)
-  local inst = CreateEntity()
+local function OnMissPig(inst)
+    inst:Remove()
+end
 
-  inst.entity:AddTransform()
-  inst.entity:AddAnimState()
-  inst.entity:AddNetwork()
+local function OnHitWeb(inst, owner, target)
+    if target ~= nil and target:IsValid() then
+        Helper.SlowDownTarget(owner or inst, target, 0.35, 2.5)
+        local fx = SpawnPrefab("icing_splash_fx_med")
+        if fx ~= nil then
+            fx.Transform:SetPosition(target.Transform:GetWorldPosition())
+            fx.Transform:SetScale(1.20, 1.20, 1.20)
+        end
+    end
+    inst:Remove()
+end
 
-  MakeInventoryPhysics(inst)
-  RemovePhysicsColliders(inst)
+local function pig_fn()
+    local inst = CreateEntity()
 
-  inst.AnimState:SetBank("projectile")
-  inst.AnimState:SetBuild("staff_projectile")
-  inst.AnimState:PlayAnimation(anim, true)
+    inst.entity:AddTransform()
+    inst.entity:AddAnimState()
+    inst.entity:AddNetwork()
 
-  if bloom ~= nil then
-    inst.AnimState:SetBloomEffectHandle("shaders/anim.ksh")
-  end
+    MakeInventoryPhysics(inst)
+    RemovePhysicsColliders(inst)
 
-  --projectile (from projectile component) added to pristine state for optimization
-  inst:AddTag("projectile")
+    inst.Transform:SetTwoFaced()
+    inst.Transform:SetScale(1.18, 1.18, 1.18)
 
-  inst.entity:SetPristine()
+    inst.AnimState:SetBank("senhai_projectile")
+    inst.AnimState:SetBuild("senhai_projectile")
+    inst.AnimState:PlayAnimation("spin_loop", true)
+    inst.AnimState:SetLightOverride(0.82)
+    inst.AnimState:SetFinalOffset(2)
 
-  if not TheWorld.ismastersim then
+    inst:AddTag("projectile")
+
+    inst.entity:SetPristine()
+
+    if not TheWorld.ismastersim then
+        return inst
+    end
+
+    inst.persists = false
+
+    -- 极简高速红宝石猪脸魔法球：速度恢复 38，打击爽快干脆不拖攻速！
+    inst:AddComponent("projectile")
+    inst.components.projectile:SetSpeed(38)
+    inst.components.projectile:SetHoming(true)
+    inst.components.projectile:SetHitDist(1.1)
+    inst.components.projectile:SetLaunchOffset(Vector3(0.45, 1.35, 0))
+    inst.components.projectile:SetOnHitFn(OnHitPig)
+    inst.components.projectile:SetOnMissFn(OnMissPig)
+
+    inst:DoTaskInTime(2.5, inst.Remove)
+
     return inst
-  end
-
-  inst.persists = false
-
-  inst:AddComponent("projectile")
-  inst.components.projectile:SetSpeed(40)
-  inst.components.projectile:SetOnHitFn(inst.Remove)
-  inst.components.projectile:SetOnMissFn(inst.Remove)
-
-  return inst
 end
 
-local function ice()
-  local inst = common("ice_spin_loop")
+local function web_fn()
+    local inst = CreateEntity()
 
-  if not TheWorld.ismastersim then
+    inst.entity:AddTransform()
+    inst.entity:AddAnimState()
+    inst.entity:AddNetwork()
+
+    MakeInventoryPhysics(inst)
+    RemovePhysicsColliders(inst)
+
+    inst.Transform:SetTwoFaced()
+    inst.AnimState:SetBank("senhai_web_proj")
+    inst.AnimState:SetBuild("senhai_web_proj")
+    inst.AnimState:PlayAnimation("spin_loop", true)
+
+    inst:AddTag("projectile")
+
+    inst.entity:SetPristine()
+
+    if not TheWorld.ismastersim then
+        return inst
+    end
+
+    inst.persists = false
+
+    -- 必须挂载 weapon + planardamage，供 DST 原版 Projectile:Hit -> Combat:DoAttack -> CalcDamage 原生结算伤害，彻底防崩！
+    inst:AddComponent("weapon")
+    inst.components.weapon:SetDamage(20)
+
+    inst:AddComponent("planardamage")
+    inst.components.planardamage:SetBaseDamage(0)
+
+    inst:AddComponent("projectile")
+    inst.components.projectile:SetSpeed(22)
+    inst.components.projectile:SetHoming(true)
+    inst.components.projectile:SetHitDist(0.9)
+    inst.components.projectile:SetLaunchOffset(Vector3(0.3, 0.7, 0))
+    inst.components.projectile:SetOnHitFn(OnHitWeb)
+    inst.components.projectile:SetOnMissFn(inst.Remove)
+
+    inst:DoTaskInTime(3.0, inst.Remove)
+
     return inst
-  end
-
-  inst.components.projectile:SetOnHitFn(OnHitIce)
-  return inst
 end
 
-return Prefab("senhai_projectile", ice, assets, ice_prefabs)
+return Prefab("senhai_projectile", pig_fn, pig_assets, pig_prefabs),
+    Prefab("senhai_web_proj", web_fn, web_assets, web_prefabs)

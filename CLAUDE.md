@@ -1,65 +1,19 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+本仓库为《饥荒：联机版（Don't Starve Together）》模组 **猪猪杖 · 森海（SenHai Pig Staff）v3.0.0** 源码归档（作者：吵吵机器人）。
 
-## Project Overview
+## 项目结构
 
-SenHai (森海/猪猪杖) is a **Don't Starve Together** mod that adds a customizable weapon with RPG-like leveling mechanics. The mod is written in Lua and follows DST's modding API conventions.
-
-- **Steam Workshop**: https://steamcommunity.com/sharedfiles/filedetails/?id=2663594675
-- **DST API Version**: 10
-- **Compatibility**: DST multiplayer only (requires all clients to have the mod)
-
-## Architecture
-
-### Entry Points
-- `modinfo.lua` - Mod metadata, version, and configuration options (difficulty modes, feature toggles)
-- `modmain.lua` - Main initialization: registers prefabs, modifies global TUNING values, sets up RPC handlers for client-server communication
-
-### Core Scripts (`scripts/`)
-- `prefabs/senhai.lua` - Main weapon prefab with all combat abilities, leveling system, auto-pickup, and periodic healing
-- `numerical.lua` - Level-based stat calculations with difficulty modifiers. `GetPropertyWithLevel(level, modifier)` returns all weapon properties scaled by level
-- `senhai-constants.lua` - Static data tables:
-  - `WeaponExpTable` - Experience values for each item prefab (used when feeding items to weapon)
-  - `PickUpForbidPrefabs/PickUpForbidPattern` - Auto-pickup blacklists
-  - `PickPrefabs` - Auto-harvest whitelist (level 20+)
-- `common-helper.lua` - Shared utility functions for combat effects (spike attacks, healing, slowing)
-
-### Supporting Prefabs
-- `prefabs/moonspider_spike_senhai.lua` - Ground spike projectile for AoE attack
-- `prefabs/senhai_projectile.lua` - Ranged attack projectile
-
-### Type Definitions
-- `typedef.d.lua` - Lua type annotations for IDE support (EmmyLua format)
-
-## Key Mechanics
-
-### Weapon Leveling
-Items can be right-clicked on the weapon to feed it experience. Experience values are defined in `senhai-constants.lua:WeaponExpTable`. The weapon's stats scale with level via `numerical.lua`.
-
-### Combat Effects (in `prefabs/senhai.lua:onattack`)
-1. Life steal based on damage dealt
-2. Team healing ("Vampire's Embrace") - chance-based HoT to nearby allies
-3. Target slowing
-4. AoE "Storm" damage
-5. Ground spike attack
-
-### Client-Server Communication
-RPC handlers in `modmain.lua`:
-- `SwitchSummon` - Toggle summon feature (currently disabled in code)
-- `SwitchHammerAndShovel` - Toggle tool actions (O key)
-- `TpToFriend` - Teleport to another player holding the weapon (End key)
-
-## Configuration Options
-
-Defined in `modinfo.lua`:
-- `enableKrampusSack` - Expand Krampus sack inventory
-- `enablePick` - Enable auto-pickup/harvest features
-- `mode` - Difficulty modifier (-0.4 to +0.99)
-
-## Development Notes
-
-- DST mods use Klei's Lua API. Global game objects include `TheWorld`, `TheNet`, `TheSim`, `ThePlayer`, `AllPlayers`
-- Server-side logic checks `TheWorld.ismastersim` before executing
-- Network variables use `net_*` types (e.g., `net_ushortint` for level synchronization)
-- Assets are in `anim/` (animations) and `images/` (inventory icons)
+- `modinfo.lua`：模组元数据（`author = "吵吵机器人"`、`version = "3.0.0"`、`api_version = 10`）及全部独立可调配置项（纯沙盒零标准库调用）。
+- `modmain.lua`：资源与图集注册（`resolvefilepath`）、配方注册、万物右键投喂 `USEITEM` 动作、4 个原生转盘服务端 RPC、主动丢弃物品免自动拾取持久化、七色魔豆安全原生挂载与 Boss 历战成长钩子。
+- `scripts/numerical.lua`：Lv.0~50 主成长与 Lv.51~100 巅峰缓增全数值公式（含位面伤害、单座大圈圣光柱、0.01 精度 `walkspeedmult`、柔和光源 falloff、伙伴成长）。
+- `scripts/senhai-constants.lua`：2026 全版本道具 8 档防套利积分表 + 批量幸运暴击 + 未知 Mod 物品三重智能兜底估分。
+- `scripts/common-helper.lua`：通用战斗特效、安全目标过滤、单座大圈圣光柱 `DoSpikeAttack`、背包可收纳判定 `CanAcceptProduct`。
+- `scripts/senhai_i18n.lua`：中英文双语文案。
+- `scripts/prefabs/senhai.lua`：猪猪杖主体 Prefab、原生 `spellbook` 4 格转盘、整组投喂、自动拾取/Lv.20 采摘、护主联动。
+- `scripts/prefabs/senhai_projectile.lua`：红金猪脸高速魔法球、四翼红金命中炸开特效、吐网叽居白丝弹幕（带原生 `weapon` + `planardamage`）。
+- `scripts/prefabs/moonspider_spike_senhai.lua`：单座巨型红金猪猪圣光柱 AOE。
+- `scripts/prefabs/senhai_buddy.lua` + `scripts/stategraphs/SGsenhai_buddy.lua` + `scripts/brains/senhai_buddy_brain.lua`：9 种奇魔猪灵伴生伙伴（各自专属技能，含龟缩叽居护主群嘲与奶妈 1.35x 原版标准光圈）。
+- `scripts/senhai_magic_beans_data.lua` + `scripts/prefabs/senhai_magic_beans.lua` + `scripts/components/senhai_bean_buffs.lua`：7 种原创金环小翼魔豆与 2026 现代安全 Buff 组件。
+- `scripts/components/senhai_boss_scaling.lua`：世界级 28 种 Boss 历战渐进增强（带上限持久化与客户端 `net_tinybyte` 星级名同步）与七色魔豆掉落。
+- `anim/` 与 `images/inventoryimages/`：全部重绘并编译好的动画包（16 个 `.zip`）与贴图图标（9 套 `.tex/.xml`）。

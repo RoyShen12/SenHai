@@ -1,1211 +1,1064 @@
--- local SummonsList = require("senhai-constants").SummonsList
--- local SummonsNicknameList = require("senhai-constants").SummonsNicknameList
--- local summonRetargetFn = require("common-helper").summonRetargetFn
-local MakeHealerSpiderDoHeal = require("common-helper").MakeHealerSpiderDoHeal
-local PickUpForbidPrefabs = require("senhai-constants").PickUpForbidPrefabs
-local PickUpForbidPattern = require("senhai-constants").PickUpForbidPattern
-local PickUpCanNotTags = require("senhai-constants").PickUpCanNotTags
-local PickPrefabs = require("senhai-constants").PickPrefabs
-local SpiderBrain = require("brains/spiderbrain")
-local slowDownTarget = require("common-helper").slowDownTarget
-local gainExp = require("common-helper").gainExp
-local isLocalKeyEventReady = require("common-helper").isLocalKeyEventReady
-local ResetLight = require("common-helper").ResetLight
-local DoSpikeAttack = require("common-helper").DoSpikeAttack
+local Constants = require("senhai-constants")
+local Numerical = require("numerical")
+local Helper = require("common-helper")
+local I18N = require("senhai_i18n")
 
 local assets = {
-  Asset("ANIM", "anim/senhai.zip"),                   --地上的动画
-  Asset("ANIM", "anim/swap_senhai.zip"),
-  Asset("ATLAS", "images/inventoryimages/senhai.xml") --加载物品栏贴图
+    Asset("ANIM", "anim/senhai.zip"),
+    Asset("ANIM", "anim/swap_senhai.zip"),
+    Asset("ATLAS", "images/inventoryimages/senhai.xml"),
+    Asset("IMAGE", "images/inventoryimages/senhai.tex"),
 }
+
+local prefabs = {
+    "senhai_projectile",
+    "senhai_impact_fx",
+    "moonspider_spike_senhai",
+    "collapse_small",
+    "sand_puff",
+    "small_puff",
+    "senhai_buddy_spider",
+    "senhai_buddy_spider_hider",
+    "senhai_buddy_spider_spitter",
+    "senhai_buddy_spider_warrior",
+    "senhai_buddy_spider_healer",
+    "senhai_buddy_spider_dropper",
+    "senhai_buddy_hound",
+    "senhai_buddy_icehound",
+    "senhai_buddy_tallbird",
+}
+
+local PICK_MUST_TAGS = { "_inventoryitem" }
+local PICKABLE_MUST_TAGS = { "pickable" }
+local PLANT_CANT_TAGS = { "FX", "INLIMBO", "NOCLICK", "fire", "smolder", "burnt", "withered" }
+local PICK_PERIOD = 0.30
+
+local function GetConfig()
+    return TUNING.SENHAI_CONFIG or {
+        mode = 0,
+        expRate = 1.0,
+        pickMode = "both",
+        pickRangeCap = 10,
+        enableSummon = true,
+        maxSummons = 3,
+    }
+end
+
+local function CalcProps(level)
+    local cfg = GetConfig()
+    return Numerical.GetPropertyWithLevel(level, cfg.mode, cfg.pickRangeCap, cfg.maxSummons)
+end
 
 local function CreateLight()
-  local temp = CreateEntity()
-
-  temp:AddTag("FX")
-  temp:AddTag("playerlight")
-  --[[Non-networked entity]]
-  temp.entity:SetCanSleep(false)
-  temp.persists = false
-
-  temp.entity:AddTransform()
-  temp.entity:AddLight()
-
-  ResetLight(temp, .92, 1.2, 2)
-
-  return temp
+    local temp = CreateEntity()
+    temp:AddTag("FX")
+    temp:AddTag("playerlight")
+    temp.entity:SetCanSleep(false)
+    temp.persists = false
+    temp.entity:AddTransform()
+    temp.entity:AddLight()
+    Helper.ResetLight(temp, 0.72, 0.90, 2.6)
+    return temp
 end
 
--- local function SummonAnimalBuddy(inst, owner)
---   local x, y, z = owner.Transform:GetWorldPosition()
-
---   local prefab = nil
---   local random = math.random()
---   for key, value in pairs(SummonsList) do
---     if random < value then
---       prefab = key
---       break
---     end
---   end
-
---   local summon = SpawnPrefab(prefab)
-
---   --#region summon construct
-
---   summon:AddTag("senhai_summons")
-
---   -------------------- fix leader
---   if summon.components.follower == nil then
---     summon:AddComponent("follower")
---   end
-
---   summon.components.follower:SetLeader(owner)
---   summon.components.follower.maxfollowtime = nil
-
---   -------------------- special logic for each tag
---   if summon:HasTag("hound") then
---     summon.Transform:SetScale(.32, .32, .32)
---     summon:AddTag("pet_hound")
---     summon.components.combat:SetRetargetFunction(3, summonRetargetFn)
---   end
-
---   if summon:HasTag("spider") then
---     summon.Transform:SetScale(.6, .6, .6)
---   end
-
---   if summon:HasTag("tallbird") then
---     summon.Transform:SetScale(.33, .33, .33)
---     summon.pending_spawn_smallbird = false
---     summon:SetBrain(SpiderBrain)
---     summon.components.combat:SetAreaDamage(
---       1.75,
---       0.333,
---       function(target, attacker)
---         return target:IsValid() and not target:IsInLimbo() and target.components.combat and
---             target.components.health and
---             not target.components.health:IsDead() and
---             (target:HasTag("monster") or target.components.combat.target == attacker or
---               target.components.combat.target == attacker.components.follower.leader or
---               target.prefab == attacker.components.combat.target) and
---             not target:HasTag("wall") and
---             string.find(target.prefab, "wall") == nil and
---             string.find(target.prefab, "fence") == nil
---       end
---     )
---     summon.components.combat:SetRetargetFunction(3, summonRetargetFn)
---   end
-
---   -------------------- special logic for each prefab
---   if summon.prefab == "spider" then
---     if summon.components.burnable then
---       summon.components.burnable.burntime = nil
---       summon.components.burnable.Ignite = function()
---       end
---     end
-
---     if summon.components.freezable then
---       summon.components.freezable:SetResistance(1000)
---       summon.components.freezable.Freeze = function()
---       end
---       summon.components.freezable.AddColdness = function()
---       end
---     end
---   end
-
---   if summon.prefab == "spider_dropper" then
---     local old_onhitotherfn = summon.components.combat.onhitotherfn
---     summon.components.combat.onhitotherfn = function(
---       attacker,
---       target,
---       damage,
---       stimuli,
---       weapon,
---       damageresolved)
---       if old_onhitotherfn ~= nil then
---         old_onhitotherfn(attacker, target, damage, stimuli, weapon, damageresolved)
---       end
-
---       if
---           target ~= nil and target:IsValid() and target.components.health and target.components.combat and
---           summon.components.combat:IsValidTarget(target) and
---           inst.summon_spider_dropper_poison_chance > 0 and
---           math.random(0, 100) > (100 - inst.summon_spider_dropper_poison_chance)
---       then
---         summon.components.talker:Say("剧毒之牙！")
-
---         local DOT =
---             summon:DoPeriodicTask(
---               0.1,
---               function()
---                 pcall(
---                   function()
---                     target.components.health:DoDelta(-inst.summon_spider_dropper_poison_damage, true)
---                   end
---                 )
---               end
---             )
---         summon:DoTaskInTime(
---           1,
---           function()
---             DOT:Cancel()
---           end
---         )
---       end
---     end
---   end
-
---   if summon.prefab == "spider_hider" then
---     summon.components.health.externalabsorbmodifiers:SetModifier(
---       owner,
---       0.25,
---       "senhai_spider_hider_extra"
---     )
---   end
-
---   if summon.prefab == "spider_spitter" then
---     summon.components.combat.externaldamagemultipliers:SetModifier(
---       owner,
---       1.18,
---       "senhai_spider_spitter_extra"
---     )
---   end
-
---   if summon.prefab == "spider_healer" then
---     summon.DoHeal = MakeHealerSpiderDoHeal(inst)
---   end
-
---   if summon.prefab == "hound" then
---     local leader = summon.components.follower.leader
---     leader.components.health:SetMaxHealth(leader.components.health.maxhealth + 100)
---     summon:ListenForEvent(
---       "onremove",
---       function()
---         leader.components.health:SetMaxHealth(leader.components.health.maxhealth - 100)
---       end
---     )
---   end
-
---   if summon.prefab == "icehound" then
---     local leader = summon.components.follower.leader
---     leader.components.sanity:SetMax(leader.components.sanity.max + 100)
---     summon:ListenForEvent(
---       "onremove",
---       function()
---         leader.components.sanity:SetMax(leader.components.sanity.max - 100)
---       end
---     )
---   end
-
---   -------------------- add tags for no internal conflict
---   if not summon:HasTag("spider") then
---     summon:AddTag("spiderdisguise")
---   end
-
---   if not summon:HasTag("hound") then
---     summon:AddTag("houndfriend")
---   end
-
---   -------------------- remove bad tags
---   if summon:HasTag("trader") then
---     summon:RemoveTag("trader")
---   end
-
---   if summon:HasTag("monster") then
---     summon:RemoveTag("monster")
---   end
-
---   if summon:HasTag("hostile") then
---     summon:RemoveTag("hostile")
---   end
-
---   summon.Transform:SetPosition(x + 1 * (math.random() - 0.5), y, z + 1 * (math.random() - 0.5))
-
---   -------------------- add talker
---   if summon.components.talker == nil then
---     summon:AddComponent("talker")
---     summon.components.talker.fontsize = 28
---     summon.components.talker.font = TALKINGFONT
---     summon.components.talker.offset = Vector3(0, -320, 0)
---   end
-
---   -------------------- burn & freeze huge resistance
---   -- if summon.components.burnable then
---   --   summon.components.burnable.burntime = nil
---   -- end
-
---   -- if summon.components.freezable then
---   --   summon.components.freezable:SetResistance(1000)
---   -- end
-
---   -------------------- remove components
---   if summon.components.halloweenmoonmutable ~= nil then
---     summon:RemoveComponent("halloweenmoonmutable")
---   end
-
---   if summon.components.trader ~= nil then
---     summon:RemoveComponent("trader")
---   end
-
---   if summon.components.sanityaura ~= nil then
---     summon:RemoveComponent("sanityaura")
---   end
-
---   if summon.components.hauntable ~= nil then
---     summon:RemoveComponent("hauntable")
---   end
-
---   if summon.components.leader ~= nil then
---     summon:RemoveComponent("leader")
---   end
-
---   if summon.components.homeseeker ~= nil then
---     summon:RemoveComponent("homeseeker")
---   end
-
---   -------------------- clear loots
---   if summon.components.lootdropper then
---     summon.components.lootdropper:SetLoot({})
---   end
-
---   -------------------- no eating meats
---   if summon.components.eater then
---     summon.components.eater:SetStrongStomach(false)
---     summon.components.eater:SetCanEatRawMeat(false)
---   end
-
---   -------------------- no sleep
---   if summon.components.sleeper then
---     summon.components.sleeper.watchlight = true
---     summon.components.sleeper:SetResistance(1000)
---     summon.components.sleeper:SetSleepTest(
---       function()
---         return false
---       end
---     )
---   end
-
---   summon.components.locomotor.walkspeed =
---       summon.components.locomotor.walkspeed + inst.summon_speed_addition +
---       (summon.prefab == "spider" and 4 or 0)
---   summon.components.locomotor.runspeed =
---       summon.components.locomotor.runspeed + inst.summon_speed_addition +
---       (summon.prefab == "spider" and 4 or 0)
-
---   summon.components.combat:SetDefaultDamage(
---     summon.components.combat.defaultdamage + inst.summon_damage_addition
---   )
---   summon.components.combat:SetAttackPeriod(
---     summon.components.combat.min_attack_period * inst.summon_attack_period_mutl
---   )
---   summon.components.combat.attackrange =
---       summon.components.combat.attackrange + inst.summon_extra_range
-
---   summon.components.combat.hitrange = summon.components.combat.hitrange + inst.summon_extra_range
-
---   summon.components.health:SetMaxHealth(
---     summon.components.health.maxhealth + inst.summon_health_addition +
---     (summon.prefab == "spider_warrior" and 500 or 0)
---   )
---   summon.components.health.externalabsorbmodifiers:SetModifier(
---     owner,
---     inst.summon_extra_armor,
---     "senhai_summon_base"
---   )
-
---   summon.components.health:StartRegen(
---     inst.summon_health_regen * (summon.prefab == "spider_warrior" and 2 or 1),
---     5,
---     false
---   )
-
---   if summon.components.named == nil then
---     summon:AddComponent("named")
---   end
---   summon.components.named:SetName(
---     (SummonsNicknameList[summon.prefab] or "") ..
---     "·" .. STRINGS.PIGNAMES[math.random(#STRINGS.PIGNAMES)] .. "  Lv: " .. inst.level:value()
---   )
-
---   --#endregion
-
---   summon:ListenForEvent(
---     "death",
---     function()
---       for index, ele in ipairs(inst.Summons) do
---         if ele == summon then
---           inst:DoTaskInTime(
---             inst.summon_cd,
---             function()
---               SummonAnimalBuddy(inst, owner)
---             end
---           )
---           return table.remove(inst.Summons, index)
---         end
---       end
---     end
---   )
-
---   table.insert(inst.Summons, summon)
--- end
-
--- local function clearOldSummons(leader)
---   print("clearOldSummons", leader)
---   for old_summon, is_follower in pairs(leader.components.leader.followers) do
---     print("followers loop old_summon", old_summon)
---     if old_summon:IsValid() and old_summon.components.follower.leader == leader then
---       -- local inArr = false
---       -- for _, summon in ipairs(inst.Summons) do
---       --   if summon == old_summon then
---       --     inArr = true
---       --   end
---       -- end
---       -- ---@diagnostic disable-next-line: undefined-field
---       -- if not inArr and table.contains(table.getkeys(SummonsList), old_summon.prefab) then
---       --   old_summon:Remove()
---       -- end
---       print("followers loop remove summon", old_summon)
---       old_summon:Remove()
---     end
---   end
--- end
-
--- local function spawnSummons(inst, owner)
---   clearOldSummons(owner)
-
---   while inst.SummonEnabled and #inst.Summons < inst.summon_amount do
---     SummonAnimalBuddy(inst, owner)
---   end
--- end
-
-local PickUpMustTags = { "_inventoryitem" }
-local PickUpCD = 0.1
-
-local function autoPickup(inst, owner)
-  if not SenHaiEnablePick then
-    return
-  end
-
-  if owner == nil or owner.components.inventory == nil then
-    return
-  end
-
-  local x, y, z = owner.Transform:GetWorldPosition()
-  local ents = TheSim:FindEntities(x, y, z, inst.pick_up_range, PickUpMustTags, PickUpCanNotTags)
-
-  local ba = owner:GetBufferedAction()
-
-  for i, v in ipairs(ents) do
-    if
-        v.components.inventoryitem ~= nil and v.components.inventoryitem.canbepickedup and
-        v.prefab ~= nil and
-        not PickUpForbidPrefabs[v.prefab] and
-        (function()
-          for _, pattern in ipairs(PickUpForbidPattern) do
-            if string.match(v.prefab, pattern) ~= nil then
-              return false
-            end
-          end
-          return true
-        end)() and
-        v.components.inventoryitem.cangoincontainer and
-        not v.components.inventoryitem:IsHeld() and
-        owner.components.inventory:CanAcceptCount(v) >=
-        (v.components.stackable ~= nil and v.components.stackable.stacksize or 1) and
-        (ba == nil or ba.action ~= ACTIONS.PICKUP or ba.target ~= v)
-    then
-      if owner.components.minigame_participator ~= nil then
-        local minigame = owner.components.minigame_participator:GetMinigame()
-        if minigame ~= nil then
-          minigame:PushEvent("pickupcheat", { cheater = owner, item = v })
+local function IsPickForbid(prefab)
+    if prefab == nil then
+        return true
+    end
+    if Constants.PickUpForbidPrefabs[prefab] then
+        return true
+    end
+    for _, pattern in ipairs(Constants.PickUpForbidPattern) do
+        if string.match(prefab, pattern) ~= nil then
+            return true
         end
-      end
-
-      SpawnPrefab("sand_puff").Transform:SetPosition(v.Transform:GetWorldPosition())
-
-      owner.components.inventory:GiveItem(v, nil, v:GetPosition())
-
-      return
     end
-  end
+    return false
+end
 
-  -- 懒人采摘
-  if inst.pick_up_advance then
-    ents = TheSim:FindEntities(x, y, z, inst.pick_up_range, {}, PickUpCanNotTags)
-    ba = owner:GetBufferedAction()
+-- ======================== 猪猪灵伙伴安全私有管理 ========================
 
-    for i, v in ipairs(ents) do
-      if
-      ---@diagnostic disable-next-line: undefined-field
-          table.contains(PickPrefabs, v.prefab) and v.components.pickable and
-          v.components.pickable:CanBePicked() and
-          (function()
-            local empty = 0
-
-            for j = 1, owner.components.inventory:GetNumSlots() do
-              if owner.components.inventory:GetItemInSlot(j) == nil then
-                empty = empty + 1
-              end
+local function DespawnBuddies(inst, silent)
+    if inst._respawn_tasks ~= nil then
+        for _, task in ipairs(inst._respawn_tasks) do
+            if task ~= nil then
+                task:Cancel()
             end
-
-            local bag = owner.components.inventory:GetEquippedItem(EQUIPSLOTS.BACK)
-
-            if bag and bag.components.container then
-              local backCtn = bag.components.container
-
-              for j = 1, backCtn:GetNumSlots() do
-                if backCtn:GetItemInSlot(j) == nil then
-                  empty = empty + 1
-                end
-              end
-            end
-
-            return empty >= 3
-          end)() and
-          (ba == nil or ba.action ~= ACTIONS.PICKUP or ba.target ~= v)
-      then
-        SpawnPrefab("sand_puff").Transform:SetPosition(v.Transform:GetWorldPosition())
-
-        v.components.pickable:Pick(owner)
-      end
+        end
+        inst._respawn_tasks = {}
     end
-  end
-end
-
-local function autoHealAndRefresh(inst, owner)
-  if
-      (owner.components.health and owner.components.health:IsHurt() and not owner.components.oldager) and
-      (owner.components.health:GetMaxWithPenalty() - owner.components.health.currenthealth >=
-        inst.peridic_heal_amount) and
-      (owner.components.hunger and
-        owner.components.hunger.current > inst.peridic_heal_amount * inst.heal_hunger_rate)
-  then
-    owner.components.health:DoDelta(inst.peridic_heal_amount)
-    owner.components.hunger:DoDelta(-inst.peridic_heal_amount * inst.heal_hunger_rate)
-  end
-
-  -- if
-  --   (owner.components.sanity and owner.components.sanity:IsInsane()) and
-  --     (owner.components.hunger and owner.components.hunger.current > sanityAmount * sanityHungerRate)
-  --  then
-  --   owner.components.sanity:DoDelta(sanityAmount)
-  --   owner.components.hunger:DoDelta(-sanityAmount * sanityHungerRate)
-  -- end
-end
-
-local function OnRemoveEntity(inst)
-  inst._light:Remove()
-end
-
-local function OnDropped(inst)
-  inst._light.Light:Enable(true)
-end
-
-local function OnPutInInventory(inst)
-  inst._light.Light:Enable(true)
-end
-
-local function BoostOn(player, amount)
-  pcall(
-    function()
-      local lc = player.components.locomotor
-      lc.runspeed = lc.runspeed + amount
-      lc.walkspeed = lc.walkspeed + amount
-    end
-  )
-end
-local function BoostOff(player, amount)
-  pcall(
-    function()
-      local lc = player.components.locomotor
-      lc.runspeed = lc.runspeed - amount
-      lc.walkspeed = lc.walkspeed - amount
-    end
-  )
-end
-
-local function BoostSpeed(player, amount)
-  BoostOn(player, amount)
-
-  player:DoTaskInTime(
-    0.75,
-    function()
-      BoostOff(player, amount)
-    end
-  )
-end
-
-local function calcHealthDrain(inst, attacker, target)
-  return (inst.components.weapon.damage + attacker.components.combat.defaultdamage) *
-      -- target.components.combat.defaultdamage * 0.05) *
-      -- (target:HasTag("epic") and 1.2 or 0.6) *
-      (attacker.components.health:GetPercent() < 0.2 and 1.5 or 1) *
-      inst.health_steel_ratio
-end
-
-local function onattack(inst, attacker, target) -- inst, attacker, target, skipsanity
-  inst.SoundEmitter:PlaySound("dontstarve/common/gem_shatter")
-
-  if not target:IsValid() then
-    return
-  end
-
-  -- 熄火
-  if target.components.burnable ~= nil then
-    if target.components.burnable:IsBurning() then
-      target.components.burnable:Extinguish()
-      return
-    elseif target.components.burnable:IsSmoldering() then
-      target.components.burnable:SmotherSmolder()
-      return
-    end
-  end
-
-  if target.components.combat then
-    -- E1 吸血
-    attacker.components.health:DoDelta(calcHealthDrain(inst, attacker, target))
-
-    -- E2 吸血鬼的拥抱
-    if #AllPlayers > 1 and math.random(0, 100) > (100 - inst.shadow_healing_chance) then
-      local shadow_healing_casted_count = 0
-
-      for _, other_player in ipairs(AllPlayers) do
-        if
-            other_player and other_player:IsValid() and other_player ~= attacker and
-            not other_player:HasTag("playerghost") and
-            attacker.components.sanity.current > inst.shadow_healing_cost and
-            attacker.components.hunger.current > inst.shadow_healing_cost and
-            other_player.components.health and
-            not other_player.components.oldager and
-            other_player.Transform and
-            other_player.components.combat and
-            other_player.components.health:IsHurt() and
-            (other_player.components.health:GetPercent() < 0.5 or
-              other_player.components.health.currenthealth < 100) and
-            not other_player.components.health:IsDead() and
-            attacker:GetDistanceSqToInst(other_player) < 1200
-        then
-          shadow_healing_casted_count = shadow_healing_casted_count + 1
-          ---@diagnostic disable-next-line: redundant-parameter
-          attacker.components.talker:Say("吸血鬼的拥抱！")
-
-          attacker.components.sanity:DoDelta(-inst.shadow_healing_cost)
-          attacker.components.hunger:DoDelta(-inst.shadow_healing_cost)
-
-          SpawnPrefab("collapse_small").Transform:SetPosition(
-            other_player.Transform:GetWorldPosition()
-          )
-
-          local HOT =
-              attacker:DoPeriodicTask(
-                0.1,
-                function()
-                  pcall(
-                    function()
-                      other_player.components.health:DoDelta(inst.shadow_healing_amount, true)
-                      attacker.components.health:DoDelta(inst.shadow_healing_amount * 0.25, true)
+    if inst._buddies ~= nil then
+        for _, buddy in ipairs(inst._buddies) do
+            if buddy ~= nil and buddy:IsValid() then
+                if not silent then
+                    local fx = SpawnPrefab("small_puff")
+                    if fx ~= nil then
+                        fx.Transform:SetPosition(buddy.Transform:GetWorldPosition())
+                        fx.Transform:SetScale(0.7, 0.7, 0.7)
                     end
-                  )
                 end
-              )
-
-          attacker:DoTaskInTime(
-            1,
-            function()
-              HOT:Cancel()
+                buddy:Remove()
             end
-          )
         end
-      end
-
-      if shadow_healing_casted_count > 0 then
-        local DOT =
-            attacker:DoPeriodicTask(
-              0.1,
-              function()
-                pcall(
-                  function()
-                    target.components.health:DoDelta(
-                      -inst.shadow_healing_amount * shadow_healing_casted_count,
-                      true
-                    )
-                  end
-                )
-              end
-            )
-        attacker:DoTaskInTime(
-          1,
-          function()
-            DOT:Cancel()
-          end
-        )
-      end
+        inst._buddies = {}
     end
-
-    -- E3 减速
-    slowDownTarget(attacker, target, 1 - inst.slowing_rate, inst.slowing_duration)
-
-    -- E4 风暴
-    if inst.storm_chance > 0 and math.random(0, 100) > (100 - inst.storm_chance) then
-      ---@diagnostic disable-next-line: redundant-parameter
-      attacker.components.talker:Say("风暴！")
-
-      local stormHitCount = 0
-
-      local x, y, z = target.Transform:GetWorldPosition()
-      local ents =
-          TheSim:FindEntities(
-            x,
-            y,
-            z,
-            inst.storm_range,
-            { "_combat", "_health" },
-            {
-              "FX",
-              "INLIMBO",
-              "NOCLICK"
-            }
-          )
-
-      for _, v in pairs(ents) do
-        if
-            v ~= target and v:IsValid() and not v:IsInLimbo() and v.components.combat and
-            v.components.health and
-            not v.components.health:IsDead() and
-            attacker.components.combat:IsValidTarget(v) and
-            (v:HasTag("monster") or v.components.combat.target == attacker or
-              v.prefab == target.prefab) and
-            not v:HasTag("wall") and
-            string.find(v.prefab, "wall") == nil and
-            string.find(v.prefab, "fence") == nil
-        then
-          stormHitCount = stormHitCount + 1
-
-          SpawnPrefab("explode_reskin").Transform:SetPosition(v.Transform:GetWorldPosition())
-          -- SpawnPrefa("maxwell_smoke").Transform:SetPosition(v.Transform:GetWorldPosition())
-
-          -- AOE damage
-          v.components.combat:GetAttacked(
-            attacker,
-            attacker.components.combat:CalcDamage(v, inst, inst.storm_damage_ratio),
-            inst
-          )
-          -- 附带少量吸血 (1/4)
-          attacker.components.health:DoDelta(
-            calcHealthDrain(inst, attacker, v) * inst.storm_damage_ratio * 0.25
-          )
-          -- 群体减速
-          slowDownTarget(attacker, v, (1 - inst.slowing_rate) * 1.1, inst.slowing_duration)
-          -- gain exp (1/4)
-          pcall(
-            function()
-              gainExp(attacker, inst.exp_from_hit * 0.25, v)
-            end
-          )
-
-          -- if math.random(0, 100) > 80 then
-          --   attacker.components.hunger:DoDelta(1)
-          --   attacker.components.sanity:DoDelta(1)
-          -- end
-        end
-      end
-
-      while attacker.components.combat:IsValidTarget(target) and stormHitCount < 2 do
-        target.components.combat:GetAttacked(
-          attacker,
-          attacker.components.combat:CalcDamage(target, inst),
-          inst
-        )
-        stormHitCount = stormHitCount + 1
-
-        BoostSpeed(attacker, inst.boost_speed_amount)
-      end
-    end
-
-    -- E5 gain exp
-    pcall(
-      function()
-        gainExp(attacker, inst.exp_from_hit, target)
-      end
-    )
-
-    -- E6 地刺
-    if inst.spike_chance > 0 and math.random(0, 100) > (100 - inst.spike_chance) then
-      DoSpikeAttack(
-        attacker,
-        target,
-        math.random(inst.spike_amount_lower, inst.spike_amount_upper),
-        inst.spike_damage,
-        inst.spike_latency,
-        inst.spike_radius * 1.2,
-        inst.spike_radius
-      )
-    end
-  end
 end
 
-local LevelUpTable = {
-  5,
-  10,
-  20,
-  30,
-  50,
-  100
-}
+local SpawnOneBuddy
 
-setmetatable(
-  LevelUpTable,
-  {
-    __index = function(t, k)
-      if type(k) == "number" then
-        -- return math.floor(
-        --   -6272.28633138961 + 2173.55677536105 * k - 277.323154161138 * math.pow(k, 2) +
-        --     15.7574193960469 * math.pow(k, 3) -
-        --     0.263861525485163 * math.pow(k, 4)
-        -- )
-        return math.floor(25 * math.pow(k, 2) - 325 * k + 1250)
-      else
-        return nil
-      end
+local function RefreshBuddySlots(inst)
+    if inst == nil or inst._buddies == nil then
+        return
     end
-  }
-)
+    local total = #inst._buddies
+    for i, b in ipairs(inst._buddies) do
+        if b ~= nil and b:IsValid() then
+            b._buddy_slot = i
+            b._buddy_total = total
+        end
+    end
+end
 
-local function ReportLevel(inst, player, extra)
-  extra = extra or ""
+SpawnOneBuddy = function(inst, owner)
+    if inst == nil or not inst:IsValid() or owner == nil or not owner:IsValid() then
+        return
+    end
+    local cfg = GetConfig()
+    if not cfg.enableSummon or not inst._summon_on:value() then
+        return
+    end
+    if not inst.components.equippable:IsEquipped() or inst.components.inventoryitem:GetGrandOwner() ~= owner then
+        return
+    end
+    if owner.components.health == nil or owner.components.health:IsDead() or owner:HasTag("playerghost") then
+        return
+    end
 
-  player.components.talker:Say(
-    "等级:   " ..
-    inst.level:value() ..
-    "\n经验: " ..
-    string.format("%.0f", inst.exp) .. " / " .. LevelUpTable[inst.level:value() + 1] .. extra
-  )
+    local props = inst._props or CalcProps(inst._level:value())
+    local max_cnt = props.summon_amount or 0
+    if max_cnt <= 0 then
+        return
+    end
+
+    -- 清理失效引用并记录已有种类，避免重复
+    local alive = {}
+    local existing = {}
+    for _, b in ipairs(inst._buddies) do
+        if b ~= nil and b:IsValid() and b.components.health ~= nil and not b.components.health:IsDead() then
+            table.insert(alive, b)
+            existing[b._buddy_kind] = true
+        end
+    end
+    inst._buddies = alive
+
+    if #inst._buddies >= max_cnt then
+        RefreshBuddySlots(inst)
+        return
+    end
+
+    local kind = Constants.PickRandomBuddyKind(existing)
+    local buddy = SpawnPrefab("senhai_buddy_" .. kind)
+    if buddy == nil then
+        return
+    end
+
+    local slot_idx = #inst._buddies + 1
+    local ox, oy, oz = owner.Transform:GetWorldPosition()
+    local base_ang = (slot_idx - 1) * (PI * 2 / math.max(1, max_cnt)) + 0.65
+    local spawned = false
+    for _, deg_off in ipairs({ 0, 35, -35, 70, -70, 110, -110, 150, -150 }) do
+        local ang = base_ang + deg_off * DEGREES
+        local bx, bz = ox + math.cos(ang) * 2.8, oz + math.sin(ang) * 2.8
+        if TheWorld.Map:IsPassableAtPoint(bx, oy, bz) then
+            buddy.Transform:SetPosition(bx, oy, bz)
+            spawned = true
+            break
+        end
+    end
+    if not spawned then
+        buddy.Transform:SetPosition(ox, oy, oz)
+    end
+
+    buddy:ApplyBuddyStats(inst, owner, props)
+
+    local fx = SpawnPrefab("small_puff")
+    if fx ~= nil then
+        fx.Transform:SetPosition(buddy.Transform:GetWorldPosition())
+        fx.Transform:SetScale(0.7, 0.7, 0.7)
+    end
+
+    buddy:ListenForEvent("death", function(dead_buddy)
+        if not inst:IsValid() then
+            return
+        end
+        for i, b in ipairs(inst._buddies) do
+            if b == dead_buddy then
+                table.remove(inst._buddies, i)
+                break
+            end
+        end
+        RefreshBuddySlots(inst)
+        local cd = (inst._props and inst._props.summon_respawn_cd) or 30
+        local t = inst:DoTaskInTime(cd, function()
+            if inst:IsValid() and inst.components.equippable:IsEquipped() then
+                local cur_owner = inst.components.inventoryitem:GetGrandOwner()
+                if cur_owner ~= nil and cur_owner:IsValid() then
+                    SpawnOneBuddy(inst, cur_owner)
+                end
+            end
+        end)
+        table.insert(inst._respawn_tasks, t)
+    end)
+
+    table.insert(inst._buddies, buddy)
+    RefreshBuddySlots(inst)
+end
+
+local function SyncBuddies(inst, owner)
+    local cfg = GetConfig()
+    if not cfg.enableSummon or not inst._summon_on:value() then
+        DespawnBuddies(inst, false)
+        return
+    end
+    local props = inst._props or CalcProps(inst._level:value())
+    local target_cnt = props.summon_amount or 0
+
+    local alive = {}
+    for _, b in ipairs(inst._buddies) do
+        if b ~= nil and b:IsValid() and b.components.health ~= nil and not b.components.health:IsDead() then
+            b:ApplyBuddyStats(inst, owner, props)
+            table.insert(alive, b)
+        end
+    end
+    inst._buddies = alive
+
+    -- 超出上限则裁剪
+    while #inst._buddies > target_cnt do
+        local extra = table.remove(inst._buddies)
+        if extra ~= nil and extra:IsValid() then
+            extra:Remove()
+        end
+    end
+
+    -- 不足上限则补召
+    local guard = 0
+    while #inst._buddies < target_cnt and guard < 8 do
+        guard = guard + 1
+        SpawnOneBuddy(inst, owner)
+    end
+    RefreshBuddySlots(inst)
+end
+
+local function AlertBuddiesTarget(inst, owner, target)
+    if inst._buddies == nil or target == nil or not target:IsValid() then
+        return
+    end
+    if not Helper.IsValidHostileTarget(owner, target) then
+        return
+    end
+    for _, buddy in ipairs(inst._buddies) do
+        if buddy ~= nil and buddy:IsValid()
+            and buddy._buddy_kind ~= "spider_healer"
+            and buddy.components.health ~= nil and not buddy.components.health:IsDead()
+            and buddy.components.combat ~= nil
+        then
+            if buddy.components.combat.target == nil or not buddy.components.combat.target:IsValid() then
+                buddy.components.combat:SetTarget(target)
+            end
+        end
+    end
+end
+
+-- ======================== 自动拾取与采摘（0.4s 节流 + 精准 Tag） ========================
+
+local function AutoPickupTick(inst, owner)
+    local cfg = GetConfig()
+    if cfg.pickMode == "off" or not inst._pick_on:value() then
+        return
+    end
+    if owner == nil or not owner:IsValid() or owner.components.inventory == nil then
+        return
+    end
+    if owner.components.health ~= nil and owner.components.health:IsDead() then
+        return
+    end
+
+    local props = inst._props or CalcProps(inst._level:value())
+    local range = props.pick_up_range or 3.0
+    local x, y, z = owner.Transform:GetWorldPosition()
+    local ba = owner:GetBufferedAction()
+
+    -- 1. 自动拾取地面安全掉落物（自动跳过玩家主动丢下的物品）
+    local picked_item = false
+    local ents = TheSim:FindEntities(x, y, z, range, PICK_MUST_TAGS, Constants.PickUpCanNotTags)
+    for _, v in ipairs(ents) do
+        if v:IsValid()
+            and not v._senhai_manual_dropped
+            and v.components.inventoryitem ~= nil
+            and v.components.inventoryitem.canbepickedup
+            and v.components.inventoryitem.cangoincontainer
+            and not v.components.inventoryitem:IsHeld()
+            and not IsPickForbid(v.prefab)
+            and (ba == nil or ba.action ~= ACTIONS.PICKUP or ba.target ~= v)
+        then
+            local stack_cnt = (v.components.stackable ~= nil and v.components.stackable.stacksize) or 1
+            if owner.components.inventory:CanAcceptCount(v) >= stack_cnt then
+                if owner.components.minigame_participator ~= nil then
+                    local minigame = owner.components.minigame_participator:GetMinigame()
+                    if minigame ~= nil then
+                        minigame:PushEvent("pickupcheat", { cheater = owner, item = v })
+                    end
+                end
+                local puff = SpawnPrefab("sand_puff")
+                if puff ~= nil then
+                    puff.Transform:SetPosition(v.Transform:GetWorldPosition())
+                end
+                owner.components.inventory:GiveItem(v, nil, v:GetPosition())
+                picked_item = true
+                break
+            end
+        end
+    end
+
+    -- 2. Lv.20+ 自动安全采摘（修复：用专属 PLANT_CANT_TAGS 不误排发光植物；有空位或已有未满同类堆叠即可采摘，不再被地上物卡住）
+    if cfg.pickMode == "both" and props.pick_up_advance then
+        local plants = TheSim:FindEntities(x, y, z, range, PICKABLE_MUST_TAGS, PLANT_CANT_TAGS)
+        for _, v in ipairs(plants) do
+            if v:IsValid()
+                and Constants.PickPrefabs[v.prefab]
+                and v.components.pickable ~= nil
+                and v.components.pickable:CanBePicked()
+                and Helper.CanAcceptProduct(owner, v.components.pickable.product)
+                and (ba == nil or ba.action ~= ACTIONS.PICK or ba.target ~= v)
+            then
+                local puff = SpawnPrefab("sand_puff")
+                if puff ~= nil then
+                    puff.Transform:SetPosition(v.Transform:GetWorldPosition())
+                end
+                v.components.pickable:Pick(owner)
+                return
+            end
+        end
+    end
+
+    if picked_item then
+        return
+    end
+end
+
+-- ======================== 周期性饥饿换血 ========================
+
+local function AutoHealTick(inst, owner)
+    if owner == nil or not owner:IsValid() then
+        return
+    end
+    local props = inst._props or CalcProps(inst._level:value())
+    local heal_amt = props.periodic_heal_amount or 2
+    local cost = heal_amt * (props.heal_hunger_rate or 0.9)
+
+    if owner.components.health ~= nil
+        and owner.components.health:IsHurt()
+        and not owner.components.health:IsDead()
+        and owner.components.oldager == nil
+        and (owner.components.health:GetMaxWithPenalty() - owner.components.health.currenthealth) >= 1
+        and owner.components.hunger ~= nil
+        and owner.components.hunger.current > (cost + 5)
+    then
+        owner.components.health:DoDelta(heal_amt, true, "senhai_regen")
+        owner.components.hunger:DoDelta(-cost, true)
+    end
+end
+
+local function KillPeriodicTasks(inst)
+    if inst._task_pick ~= nil then
+        inst._task_pick:Cancel()
+        inst._task_pick = nil
+    end
+    if inst._task_heal ~= nil then
+        inst._task_heal:Cancel()
+        inst._task_heal = nil
+    end
+end
+
+local function StartPeriodicTasks(inst, owner)
+    KillPeriodicTasks(inst)
+    if owner == nil or not owner:IsValid() then
+        return
+    end
+    local props = inst._props or CalcProps(inst._level:value())
+    inst._task_pick = inst:DoPeriodicTask(PICK_PERIOD, AutoPickupTick, nil, owner)
+    inst._task_heal = inst:DoPeriodicTask(props.periodic_heal_cd or 8.0, AutoHealTick, nil, owner)
+end
+
+-- ======================== 刷新全部属性（含位面伤害 & 升级即时刷周期） ========================
+
+local function SyncExpPercent(inst)
+    local lv = inst._level:value()
+    local req = Numerical.GetLevelUpRequirement(lv + 1)
+    if req <= 0 then
+        inst._exp_pct:set(100)
+    else
+        local pct = math.floor(math.max(0, math.min(99, (inst.exp / req) * 100)))
+        inst._exp_pct:set(pct)
+    end
+end
+
+local function RefreshWeaponStats(inst, refresh_tasks)
+    local lv = inst._level:value()
+    local props = CalcProps(lv)
+    inst._props = props
+
+    inst.exp_from_hit = props.exp_from_hit
+    inst.hammer_power = props.hammer_power
+    inst.dig_power = props.dig_power
+
+    inst.components.weapon:SetDamage(props.damage)
+    inst.components.weapon:SetRange(props.range_base, props.range_escape)
+
+    if inst.components.planardamage ~= nil then
+        inst.components.planardamage:SetBaseDamage(props.planar_damage)
+    end
+
+    inst.components.tool:SetAction(ACTIONS.CHOP, props.chop_power)
+    inst.components.tool:SetAction(ACTIONS.MINE, props.mine_power)
+    if inst._hammer_on:value() then
+        inst.components.tool:SetAction(ACTIONS.HAMMER, props.hammer_power)
+        inst.components.tool:SetAction(ACTIONS.DIG, props.dig_power)
+    end
+
+    if inst.components.oar ~= nil then
+        inst.components.oar.force = props.oar_power
+        inst.components.oar.max_velocity = props.oar_max_velocity
+    end
+
+    inst.components.equippable.walkspeedmult = props.walkspeedmult
+    inst.components.equippable.dapperness = props.dapperness
+
+    Helper.ResetLight(inst._light, props.light_intensity, props.light_falloff, props.light_radius)
+    SyncExpPercent(inst)
+
+    -- 如果正在装备且等级提升，立即刷新回血定时器周期与伙伴属性
+    if refresh_tasks and inst.components.equippable:IsEquipped() then
+        local owner = inst.components.inventoryitem:GetGrandOwner()
+        if owner ~= nil and owner:IsValid() then
+            StartPeriodicTasks(inst, owner)
+            SyncBuddies(inst, owner)
+        end
+    end
+end
+
+-- ======================== 战斗核心回调（全面防崩 + 位面支持） ========================
+
+local function CalcHealthDrain(inst, attacker, target, props)
+    local base_dmg = inst.components.weapon:GetDamage(attacker, target) or props.damage or 24
+    local planar = props.planar_damage or 0
+    local total = base_dmg + planar
+    local low_hp_mult = (attacker.components.health ~= nil and attacker.components.health:GetPercent() < 0.25) and 1.5 or 1.0
+    return total * low_hp_mult * (props.health_steal_ratio or 0.02)
+end
+
+local function OnAttack(inst, attacker, target)
+    inst.SoundEmitter:PlaySound("dontstarve/common/gem_shatter")
+
+    if attacker == nil or not attacker:IsValid() or target == nil or not target:IsValid() then
+        return
+    end
+
+    local props = inst._props or CalcProps(inst._level:value())
+
+    -- 附带扑灭燃烧/阴燃，但绝不 return 中断后续吸血与特效（修复打火狗/龙蝇全特效失效 Bug！）
+    if target.components.burnable ~= nil then
+        if target.components.burnable:IsBurning() then
+            target.components.burnable:Extinguish()
+        elseif target.components.burnable:IsSmoldering() then
+            target.components.burnable:SmotherSmolder()
+        end
+    end
+
+    if target.components.combat == nil then
+        return
+    end
+
+    -- 通知猪猪灵伙伴集火
+    AlertBuddiesTarget(inst, attacker, target)
+
+    -- E1. 吸血（稳定低级可见、安全封顶）
+    if attacker.components.health ~= nil and not attacker.components.health:IsDead() and attacker.components.oldager == nil then
+        attacker.components.health:DoDelta(CalcHealthDrain(inst, attacker, target, props), true, "senhai_lifesteal")
+    end
+
+    -- E2. 联机团队 HOT（吸血鬼的拥抱，内置 3s CD 防叠定时器）
+    local now = GetTime()
+    if #AllPlayers > 1
+        and (inst._last_vamp_time == nil or now - inst._last_vamp_time >= 3.0)
+        and attacker.components.sanity ~= nil and attacker.components.hunger ~= nil
+        and math.random() * 100 < (props.shadow_healing_chance or 10)
+    then
+        local cost = props.shadow_healing_cost or 10
+        local heal_tick = props.shadow_healing_amount or 3
+        local casted = 0
+
+        for _, other_player in ipairs(AllPlayers) do
+            if other_player ~= nil and other_player:IsValid()
+                and other_player ~= attacker
+                and not other_player:HasTag("playerghost")
+                and attacker.components.sanity.current > cost
+                and attacker.components.hunger.current > cost
+                and other_player.components.health ~= nil
+                and other_player.components.oldager == nil
+                and not other_player.components.health:IsDead()
+                and other_player.components.health:IsHurt()
+                and (other_player.components.health:GetPercent() < 0.65 or other_player.components.health.currenthealth < 110)
+                and attacker:GetDistanceSqToInst(other_player) < 1200
+            then
+                casted = casted + 1
+                attacker.components.sanity:DoDelta(-cost)
+                attacker.components.hunger:DoDelta(-cost)
+
+                local cfx = SpawnPrefab("collapse_small")
+                if cfx ~= nil then
+                    cfx.Transform:SetPosition(other_player.Transform:GetWorldPosition())
+                end
+
+                local ticks = 8
+                local hot_task
+                hot_task = other_player:DoPeriodicTask(0.2, function(ally)
+                    ticks = ticks - 1
+                    if ticks < 0 or not ally:IsValid() or ally.components.health == nil or ally.components.health:IsDead() then
+                        if hot_task ~= nil then hot_task:Cancel() end
+                        return
+                    end
+                    ally.components.health:DoDelta(heal_tick, true, "senhai_vamp_hot")
+                    if attacker:IsValid() and attacker.components.health ~= nil and not attacker.components.health:IsDead() and attacker.components.oldager == nil then
+                        attacker.components.health:DoDelta(heal_tick * 0.25, true, "senhai_vamp_hot")
+                    end
+                end)
+            end
+        end
+
+        if casted > 0 then
+            inst._last_vamp_time = now
+            Helper.SafeSay(attacker, I18N.Get().VAMPIRE_SHOUT)
+        end
+    end
+
+    -- E3. 安全减速（绝不负移速）
+    Helper.SlowDownTarget(attacker, target, props.slowing_rate, props.slowing_duration)
+
+    -- E4. 风暴 AOE（群体溅射含位面伤害；单挑改为安全「孤星猪击」+ 安全外部移速激励）
+    if math.random() * 100 < (props.storm_chance or 10) then
+        local hit_others = 0
+        local tx, ty, tz = target.Transform:GetWorldPosition()
+        local ents = TheSim:FindEntities(tx, ty, tz, props.storm_range or 4.0, { "_combat", "_health" }, { "FX", "INLIMBO", "NOCLICK", "playerghost", "senhai_buddy" })
+        local ratio = props.storm_damage_ratio or 0.45
+        local splash_planar = (props.planar_damage or 0) * ratio
+        local spdmg = splash_planar > 0 and { planar = splash_planar } or nil
+
+        for _, v in ipairs(ents) do
+            if v ~= target and Helper.IsValidHostileTarget(attacker, v, target) then
+                hit_others = hit_others + 1
+                local efx = SpawnPrefab("senhai_impact_fx")
+                if efx ~= nil then
+                    local vx, vy, vz = v.Transform:GetWorldPosition()
+                    efx.Transform:SetPosition(vx, vy + 1.15, vz)
+                    efx.Transform:SetScale(1.05, 1.05, 1.05)
+                end
+                local dmg = attacker.components.combat:CalcDamage(v, inst, ratio)
+                v.components.combat:GetAttacked(attacker, dmg, inst, nil, spdmg)
+                if attacker.components.health ~= nil and not attacker.components.health:IsDead() and attacker.components.oldager == nil then
+                    attacker.components.health:DoDelta(CalcHealthDrain(inst, attacker, v, props) * ratio * 0.25, true, "senhai_storm_ls")
+                end
+                if v:IsValid() then
+                    Helper.SlowDownTarget(attacker, v, (props.slowing_rate or 0.2) * 0.85, props.slowing_duration)
+                    Helper.GainExternalExp(attacker, (props.exp_from_hit or 5) * 0.25, v)
+                end
+            end
+        end
+
+        if hit_others > 0 then
+            Helper.SafeSay(attacker, I18N.Get().STORM_SHOUT)
+        elseif target:IsValid() and attacker.components.combat:IsValidTarget(target) then
+            -- 单挑补偿：孤星追击（25%~60% 额外一击 + 1.5s 安全移速激励，彻底修复无条件三连击崩坏）
+            local solo_ratio = props.storm_solo_ratio or 0.35
+            local solo_dmg = attacker.components.combat:CalcDamage(target, inst, solo_ratio)
+            local solo_planar = (props.planar_damage or 0) * solo_ratio
+            local solo_sp = solo_planar > 0 and { planar = solo_planar } or nil
+            target.components.combat:GetAttacked(attacker, solo_dmg, inst, nil, solo_sp)
+            Helper.BoostPlayerSpeed(attacker, props.boost_speed_mult, 1.5)
+        end
+    end
+
+    -- E5. 兼容外部成就 Mod 经验
+    Helper.GainExternalExp(attacker, props.exp_from_hit, target)
+
+    -- E6. 地刺 AOE（带内置 CD 防攻速 Mod 刷爆，且带位面伤害并可打暗影/飞行目标）
+    if (inst._last_spike_time == nil or now - inst._last_spike_time >= (props.spike_cd or 0.8))
+        and math.random() * 100 < (props.spike_chance or 10)
+    then
+        inst._last_spike_time = now
+        local lo = props.spike_amount_lower or 1
+        local hi = math.max(lo, props.spike_amount_upper or 2)
+        Helper.DoSpikeAttack(
+            attacker,
+            target,
+            math.random(lo, hi),
+            props.spike_damage,
+            props.spike_planar,
+            props.spike_latency,
+            (props.spike_radius or 1.8) * 1.15,
+            props.spike_radius
+        )
+    end
+end
+
+-- ======================== 喂食强化（原生整组批量结算 + 防误吞） ========================
+
+local function AcceptTest(inst, item, giver)
+    if item == nil or item.prefab == nil then
+        return false
+    end
+    if item == inst or item.prefab == "senhai" then
+        return false, "SELF"
+    end
+    if item:HasTag("irreplaceable") or Constants.FeedForbidPrefabs[item.prefab] then
+        return false, "IMPORTANT"
+    end
+    if item.components.container ~= nil and not item.components.container:IsEmpty() then
+        return false, "CONTAINER"
+    end
+    return true
 end
 
 local function OnRefuseItem(inst, giver, item)
-  if item then
-    ReportLevel(inst, giver)
-  end
+    local i18n = I18N.Get()
+    if item == nil then
+        return
+    end
+    if item == inst or item.prefab == "senhai" then
+        Helper.SafeSay(giver, i18n.REFUSE_SELF)
+    elseif item.components.container ~= nil and not item.components.container:IsEmpty() then
+        Helper.SafeSay(giver, i18n.REFUSE_CONTAINER)
+    elseif item:HasTag("irreplaceable") or Constants.FeedForbidPrefabs[item.prefab] then
+        Helper.SafeSay(giver, i18n.REFUSE_IMPORTANT)
+    end
 end
 
-local function AcceptTest(inst, item)
-  return item and item.prefab ~= nil
-end
+local function OnAcceptItem(inst, giver, item, count)
+    if item == nil or item.prefab == nil then
+        return
+    end
+    local cfg = GetConfig()
+    local feed_count = math.max(1, math.floor(count or 1))
+    -- 传入活体 item：支持对未知 Mod 物品进行配方反推 + 实体属性 + 堆叠稀缺度三重智能估分
+    local base_exp = Constants.GetItemBaseExp(item.prefab, item)
+    local item_name = (item.GetDisplayName ~= nil and item:GetDisplayName())
+        or (STRINGS.NAMES[string.upper(item.prefab)] or item.prefab)
 
-local function runPeriodTasks(inst, owner)
-  inst.task_pick = inst:DoPeriodicTask(PickUpCD, autoPickup, nil, owner)
-  inst.task_heal = inst:DoPeriodicTask(inst.peridic_heal_cd, autoHealAndRefresh, nil, owner)
-
-  -- inst.Summons = {}
-  -- inst:DoTaskInTime(
-  --   1,
-  --   function()
-  --     spawnSummons(inst, owner)
-  --   end
-  -- )
-end
-
-local function killPeriodTasks(inst)
-  if inst.task_pick ~= nil then
-    inst.task_pick:Cancel()
-    inst.task_pick = nil
-  end
-
-  if inst.task_heal ~= nil then
-    inst.task_heal:Cancel()
-    inst.task_heal = nil
-  end
-
-  -- if inst.task_spawning ~= nil then
-  --   inst.task_spawning:Cancel()
-  --   inst.task_spawning = nil
-  --   for _, summon in ipairs(inst.Summons) do
-  --     inst:DoTaskInTime(
-  --       math.random() * 0.5,
-  --       function()
-  --         summon:Remove()
-  --       end
-  --     )
-  --   end
-  --   inst.Summons = {}
-  -- end
-  -- for _, summon in ipairs(inst.Summons) do
-  --   inst:DoTaskInTime(
-  --     math.random() * 0.5,
-  --     function()
-  --       summon:Remove()
-  --     end
-  --   )
-  -- end
-  -- inst.Summons = {}
-end
-
--- 吃掉物品升级
--- 会根据等级重新计算属性
-local function OnGetItemFromPlayer(inst, giver, item)
-  -- local has_level_up = false
-  if item and item.prefab ~= nil then
-    local old_level = inst.level:value()
-
-    local exp_get = WeaponExpTable[item.prefab]
-    if type(exp_get) == "function" then
-      exp_get = exp_get()
+    -- 读完实体属性后手动销毁（配合 deleteitemonaccept = false）
+    if item:IsValid() then
+        item:Remove()
     end
 
-    inst.exp = inst.exp + exp_get
-    ReportLevel(inst, giver, "  +" .. exp_get)
+    local gained, big_crits, small_crits = Constants.RollFeedExp(base_exp, feed_count, cfg.expRate)
 
-    while inst.exp >= LevelUpTable[inst.level:value() + 1] do
-      -- while debug
-      -- print(
-      --   "[while debug] ",
-      --   "[giver]",
-      --   giver,
-      --   "[item]",
-      --   item,
-      --   "[exp_get]",
-      --   exp_get,
-      --   "[inst.exp]",
-      --   inst.exp,
-      --   "[inst.level]",
-      --   inst.level:value(),
-      --   "[LevelUpTable[inst.level+1]]",
-      --   LevelUpTable[inst.level:value() + 1]
-      -- )
+    local old_lv = inst._level:value()
+    inst.exp = inst.exp + gained
 
-      inst.exp = inst.exp - LevelUpTable[inst.level:value() + 1]
-      inst.level:set(inst.level:value() + 1)
-
-      inst.SoundEmitter:PlaySound("dontstarve/characters/wx78/levelup")
-
-      ReportLevel(inst, giver, "  +" .. exp_get)
+    local leveled_up = false
+    while inst._level:value() < Numerical.MAX_LEVEL do
+        local req = Numerical.GetLevelUpRequirement(inst._level:value() + 1)
+        if inst.exp >= req then
+            inst.exp = inst.exp - req
+            inst._level:set(inst._level:value() + 1)
+            leveled_up = true
+        else
+            break
+        end
     end
 
-    -- if inst.level:value() > old_level then
-    --   has_level_up = true
-    -- end
-  end
-
-  local level = inst.level:value()
-
-  local properties = SenHaiNumerical(level)
-
-  inst.pick_up_advance = level >= 20
-
-  inst.pick_up_range = properties.pick_up_range
-
-  inst.peridic_heal_cd = properties.peridic_heal_cd
-  inst.peridic_heal_amount = properties.peridic_heal_amount
-  inst.heal_hunger_rate = properties.heal_hunger_rate
-
-  inst.health_steel_ratio = properties.health_steel_ratio
-
-  inst.slowing_rate = properties.slowing_rate
-  inst.slowing_duration = properties.slowing_duration
-
-  inst.exp_from_hit = properties.exp_from_hit
-
-  inst.boost_speed_amount = properties.boost_speed_amount
-
-  inst.components.tool:SetAction(ACTIONS.CHOP, properties.chop_power)
-  inst.components.tool:SetAction(ACTIONS.MINE, properties.mine_power)
-  inst.hammer_power = properties.hammer_power
-  inst.dig_power = properties.dig_power
-
-  inst.components.oar.force = properties.oar_power
-  inst.components.oar.max_velocity = properties.oar_max_velocity
-
-  inst.components.weapon:SetDamage(properties.damage)
-  inst.components.weapon:SetRange(properties.range_base, properties.range_escape)
-
-  inst.storm_chance = properties.storm_chance
-  inst.storm_range = properties.storm_range
-  inst.storm_damage_ratio = properties.storm_damage_ratio
-
-  inst.spike_chance = properties.spike_chance
-  inst.spike_amount_upper = properties.spike_amount_upper
-  inst.spike_amount_lower = properties.spike_amount_lower
-  inst.spike_damage = properties.spike_damage
-  inst.spike_latency = properties.spike_latency
-  inst.spike_radius = properties.spike_radius
-
-  -- inst.summon_cd = properties.summon_cd
-  -- inst.summon_amount = properties.summon_amount
-  -- inst.summon_health_addition = properties.summon_health_addition
-  -- inst.summon_damage_addition = properties.summon_damage_addition
-  -- inst.summon_attack_period_mutl = properties.summon_attack_period_mutl
-  -- inst.summon_speed_addition = properties.summon_speed_addition
-  -- inst.summon_extra_armor = properties.summon_extra_armor
-  -- inst.summon_extra_range = properties.summon_extra_range
-  -- inst.summon_health_regen = properties.summon_health_regen
-  -- inst.summon_spider_dropper_poison_chance = properties.summon_spider_dropper_poison_chance
-  -- inst.summon_spider_dropper_poison_damage = properties.summon_spider_dropper_poison_damage
-
-  inst.shadow_healing_chance = properties.shadow_healing_chance
-  inst.shadow_healing_amount = properties.shadow_healing_amount
-  inst.shadow_healing_cost = properties.shadow_healing_cost
-
-  inst.components.equippable.walkspeedmult = properties.walkspeedmult
-  inst.components.equippable.dapperness = properties.dapperness
-
-  ResetLight(
-    inst._light,
-    properties.light_intensity,
-    properties.light_falloff,
-    properties.light_radius
-  )
-
-  -- if has_level_up and inst.components.inventoryitem then
-  --   local owner = inst.components.inventoryitem:GetGrandOwner()
-  --   if owner then
-  --     killPeriodTasks(inst)
-  --     runPeriodTasks(inst, owner)
-  --   end
-  -- end
-
-  if giver ~= nil and item ~= nil then
-    local OtherItems = giver.components.inventory:GetActiveItem()
-    if
-        OtherItems and OtherItems.prefab == item.prefab and OtherItems.components.stackable ~= nil and
-        OtherItems.components.stackable.stacksize >= 1
-    then
-      inst.components.trader:AcceptGift(giver, OtherItems, 1)
-    end
-  end
-end
-
-local function onEquip(inst, owner) --装备
-  OnGetItemFromPlayer(inst)
-
-  -- owner:AddTag("spiderwhisperer")
-  owner:AddTag("senhai_holder")
-
-  owner.AnimState:OverrideSymbol("swap_object", "swap_senhai", "swap_senhai")
-  owner.AnimState:Show("ARM_carry")
-  owner.AnimState:Hide("ARM_normal")
-
-  runPeriodTasks(inst, owner)
-end
-
-local function onUnequip(inst, owner) --解除装备
-  -- owner:RemoveTag("spiderwhisperer")
-  owner:RemoveTag("senhai_holder")
-
-  owner.AnimState:Hide("ARM_carry")
-  owner.AnimState:Show("ARM_normal")
-
-  killPeriodTasks(inst)
-end
-
-local function onsave(inst, data)
-  data.level = inst.level:value()
-  data.exp = inst.exp
-end
-
-local function onpreload(inst, data)
-  if data then
-    if data.level then
-      inst.level:set(data.level)
-    end
-    if data.exp then
-      inst.exp = data.exp
+    if leveled_up then
+        inst.SoundEmitter:PlaySound("dontstarve/characters/wx78/levelup")
+    else
+        inst.SoundEmitter:PlaySound("dontstarve/common/gem_shatter")
     end
 
-    OnGetItemFromPlayer(inst)
-  end
+    RefreshWeaponStats(inst, leveled_up)
+
+    -- 汇总成一条清晰的整组播报（彻底解决评论区"堆叠只显示1个经验"的困惑！）
+    local i18n = I18N.Get()
+    local tag = ""
+    if big_crits > 0 then
+        tag = tag .. i18n.CRIT_BIG
+    elseif small_crits > 0 then
+        tag = tag .. i18n.CRIT_SMALL
+    end
+    if leveled_up then
+        tag = tag .. i18n.LEVEL_UP_TAG
+    end
+
+    local cur_lv = inst._level:value()
+    local next_req = Numerical.GetLevelUpRequirement(cur_lv + 1)
+    Helper.SafeSay(
+        giver,
+        string.format(i18n.FEED_REPORT, item_name, feed_count, gained, tag, cur_lv, math.floor(inst.exp), next_req)
+    )
 end
 
-local function OnLocalLevelChange(inst)
-  -- run on local
-  local properties = SenHaiNumerical(inst.level:value())
-  ResetLight(
-    inst._light,
-    properties.light_intensity,
-    properties.light_falloff,
-    properties.light_radius
-  )
+-- ======================== 装备/卸下/持久化/外观描述 ========================
+
+local function DetachOwnerListeners(inst)
+    if inst._watched_owner ~= nil and inst._on_owner_attacked ~= nil then
+        inst:RemoveEventCallback("attacked", inst._on_owner_attacked, inst._watched_owner)
+    end
+    inst._watched_owner = nil
+    inst._on_owner_attacked = nil
 end
 
-local function DisplayNameFx(inst)
-  local lv = inst.level:value()
-  local props = SenHaiNumerical(lv)
+local function OnEquip(inst, owner)
+    RefreshWeaponStats(inst, false)
 
-  local name_with_lv = inst.name .. "  Lv: " .. lv
+    owner:AddTag("senhai_holder")
+    owner.AnimState:OverrideSymbol("swap_object", "swap_senhai", "swap_senhai")
+    owner.AnimState:Show("ARM_carry")
+    owner.AnimState:Hide("ARM_normal")
 
-  local slowing =
-      "\n攻击减速: " ..
-      string.format("%.0f", props.slowing_rate * 100) ..
-      "% (持续: " .. string.format("%.1f", props.slowing_duration) .. "秒)"
-  local pick_range = "\n懒人拾取范围: " .. string.format("%.1f", props.pick_up_range)
+    -- 主人被攻击时 0 秒瞬时呼叫全部战斗猪猪灵护主
+    DetachOwnerListeners(inst)
+    inst._watched_owner = owner
+    inst._on_owner_attacked = function(_, data)
+        if data ~= nil and data.attacker ~= nil and data.attacker:IsValid() then
+            AlertBuddiesTarget(inst, owner, data.attacker)
+        end
+    end
+    inst:ListenForEvent("attacked", inst._on_owner_attacked, owner)
 
-  local life_regen =
-      "\n生命回复: " ..
-      string.format("%.1f", props.peridic_heal_amount) ..
-      "/" ..
-      string.format("%.1f", props.peridic_heal_cd) ..
-      "秒 (饥饿消耗 1:" .. string.format("%.2f", props.heal_hunger_rate) .. ")"
-  local life_steel = "\n吸血: " .. string.format("%.1f", props.health_steel_ratio * 100) .. "%"
+    StartPeriodicTasks(inst, owner)
 
-  -- local light_desc = "照明范围: " .. string.format("%.0f", props.light_radius)
+    -- 延迟 0.3s 召出猪猪灵伙伴，确保装备状态与位置完全就绪
+    inst:DoTaskInTime(0.3, function()
+        if inst:IsValid() and owner:IsValid() and inst.components.equippable:IsEquipped() then
+            SyncBuddies(inst, owner)
+        end
+    end)
+end
 
-  local storm =
-      "\n" ..
-      string.format("%.0f", props.storm_chance) ..
-      "% 几率触发风暴，对范围 " ..
-      string.format("%.1f", props.storm_range) ..
-      " 敌人造成 " .. string.format("%.0f", props.storm_damage_ratio * 100) .. "% 伤害"
+local function OnUnequip(inst, owner)
+    DetachOwnerListeners(inst)
+    if owner ~= nil and owner:IsValid() then
+        owner:RemoveTag("senhai_holder")
+        owner.AnimState:Hide("ARM_carry")
+        owner.AnimState:Show("ARM_normal")
+    end
+    KillPeriodicTasks(inst)
+    DespawnBuddies(inst, false)
+end
 
-  local spike =
-      "\n" ..
-      string.format("%.0f", props.spike_chance) ..
-      "% 几率生成 " ..
-      props.spike_amount_lower ..
-      "~" ..
-      props.spike_amount_upper ..
-      " 根地刺，延迟 " ..
-      string.format("%.1f", props.spike_latency) ..
-      " 秒后，每根对范围 " ..
-      string.format("%.1f", props.spike_radius) ..
-      " 敌人造成 " .. string.format("%.0f", props.spike_damage) .. " 伤害"
+local function OnRemoveEntity(inst)
+    DetachOwnerListeners(inst)
+    KillPeriodicTasks(inst)
+    DespawnBuddies(inst, true)
+    if inst._light ~= nil and inst._light:IsValid() then
+        inst._light:Remove()
+        inst._light = nil
+    end
+end
 
-  -- local summon =
-  --     props.summon_amount > 0 and
-  --     ("\n召唤最多 " ..
-  --       props.summon_amount ..
-  --       " 个动物伙伴 (伙伴获得 " ..
-  --       string.format("%.0f", props.summon_health_addition) ..
-  --       " 额外生命、" ..
-  --       string.format("%.0f", props.summon_damage_addition) ..
-  --       " 额外伤害和 " ..
-  --       string.format("%.0f", props.summon_extra_armor * 100) ..
-  --       "% 伤害吸收)，复活CD " .. string.format("%.0f", props.summon_cd) .. " 秒") or
-  --     ""
+local function OnDropped(inst)
+    if inst._light ~= nil and inst._light:IsValid() then
+        inst._light.Light:Enable(true)
+    end
+end
 
-  return name_with_lv ..
-      slowing .. pick_range .. life_steel .. life_regen .. storm .. spike -- .. summon
+local function OnPutInInventory(inst)
+    if inst._light ~= nil and inst._light:IsValid() then
+        inst._light.Light:Enable(true)
+    end
+end
+
+local function OnSave(inst, data)
+    data.level = inst._level:value()
+    data.exp = inst.exp
+    data.pick_on = inst._pick_on:value()
+    data.summon_enabled = inst._summon_on:value()
+    data.hammer_shovel_on = inst._hammer_on:value()
+end
+
+local function OnLoad(inst, data)
+    if data ~= nil then
+        if data.level ~= nil then
+            inst._level:set(math.max(0, math.min(Numerical.MAX_LEVEL, math.floor(data.level))))
+        end
+        if data.exp ~= nil then
+            inst.exp = math.max(0, data.exp)
+        end
+        if data.pick_on ~= nil then
+            inst._pick_on:set(data.pick_on and true or false)
+        end
+        if data.summon_enabled ~= nil then
+            inst._summon_on:set(data.summon_enabled and true or false)
+        end
+        if data.hammer_shovel_on ~= nil then
+            inst._hammer_on:set(data.hammer_shovel_on and true or false)
+        end
+    end
+    RefreshWeaponStats(inst, false)
+end
+
+-- ======================== 原生饥荒功能转盘（spellbook） ========================
+
+local WHEEL_ICON_SCALE = 1.22
+local WHEEL_HIT_RADIUS = 44
+local WHEEL_RADIUS = 108
+local WHEEL_FOCUS_RADIUS = 118
+
+local function GetInvAtlas(tex, fallback)
+    if GetInventoryItemAtlas ~= nil then
+        local a = GetInventoryItemAtlas(tex)
+        if a ~= nil then
+            return a
+        end
+    end
+    return fallback
+end
+
+local function RefreshSpellWheelItems(inst)
+    if inst.components.spellbook == nil then
+        return
+    end
+    local i18n = I18N.Get()
+    local cfg = GetConfig()
+    local lv = inst._level:value()
+    local hammer_on = inst._hammer_on:value()
+    local pick_on = inst._pick_on:value()
+    local summon_on = inst._summon_on:value()
+
+    local hammer_label = hammer_on and i18n.WHEEL_HAMMER_ON or i18n.WHEEL_HAMMER_OFF
+
+    local pick_label
+    if cfg.pickMode == "off" then
+        pick_label = i18n.WHEEL_PICK_DISABLED
+    else
+        pick_label = pick_on and i18n.WHEEL_PICK_ON or i18n.WHEEL_PICK_OFF
+    end
+
+    local summon_label
+    if not cfg.enableSummon then
+        summon_label = i18n.WHEEL_SUMMON_DISABLED
+    elseif lv < 10 then
+        summon_label = i18n.WHEEL_SUMMON_LOCKED
+    else
+        summon_label = summon_on and i18n.WHEEL_SUMMON_ON or i18n.WHEEL_SUMMON_OFF
+    end
+
+    local items = {
+        {
+            label = hammer_label,
+            atlas = GetInvAtlas("hammer.tex", "images/inventoryimages2.xml"),
+            normal = "hammer.tex",
+            widget_scale = WHEEL_ICON_SCALE,
+            hit_radius = WHEEL_HIT_RADIUS,
+            execute = function()
+                SendModRPCToServer(GetModRPC("senhai", "SwitchHammerAndShovel"))
+            end,
+        },
+        {
+            label = pick_label,
+            atlas = GetInvAtlas("orangeamulet.tex", "images/inventoryimages3.xml"),
+            normal = "orangeamulet.tex",
+            widget_scale = WHEEL_ICON_SCALE,
+            hit_radius = WHEEL_HIT_RADIUS,
+            execute = function()
+                SendModRPCToServer(GetModRPC("senhai", "SwitchAutoPick"))
+            end,
+        },
+        {
+            label = summon_label,
+            atlas = resolvefilepath("images/inventoryimages/senhai.xml"),
+            normal = "senhai.tex",
+            widget_scale = WHEEL_ICON_SCALE,
+            hit_radius = WHEEL_HIT_RADIUS,
+            execute = function()
+                SendModRPCToServer(GetModRPC("senhai", "SwitchSummon"))
+            end,
+        },
+        {
+            label = i18n.WHEEL_TP,
+            atlas = GetInvAtlas("telestaff.tex", "images/inventoryimages3.xml"),
+            normal = "telestaff.tex",
+            widget_scale = WHEEL_ICON_SCALE,
+            hit_radius = WHEEL_HIT_RADIUS,
+            execute = function()
+                SendModRPCToServer(GetModRPC("senhai", "TpToFriend"))
+            end,
+        },
+    }
+
+    inst.components.spellbook:SetItems(items)
+end
+
+local function CanUseSpellBook(inst, doer)
+    -- 仅在装备手持时右键打开转盘，背包中右键保持正常一键装备手感
+    if inst.replica.equippable == nil or not inst.replica.equippable:IsEquipped() then
+        return false
+    end
+    RefreshSpellWheelItems(inst)
+    return true
+end
+
+local function OnLocalLevelDirty(inst)
+    local props = CalcProps(inst._level:value())
+    Helper.ResetLight(inst._light, props.light_intensity, props.light_falloff, props.light_radius)
+    RefreshSpellWheelItems(inst)
+end
+
+local function OnLocalToggleDirty(inst)
+    RefreshSpellWheelItems(inst)
+end
+
+-- 清爽简洁的悬停名字（告别旧版 7 行遮屏大字；详细属性右键检查查看）
+local function DisplayNameFn(inst)
+    local lv = inst._level:value()
+    local pct = inst._exp_pct:value()
+    return string.format("%s Lv.%d (%d%%)", inst.name or I18N.Get().STAFF_NAME, lv, pct)
+end
+
+local function GetInspectDesc(inst, viewer)
+    local i18n = I18N.Get()
+    local lv = inst._level:value()
+    local props = inst._props or CalcProps(lv)
+    local req = Numerical.GetLevelUpRequirement(lv + 1)
+    local pct = inst._exp_pct:value()
+    local cfg = GetConfig()
+    local pick_state = (cfg.pickMode ~= "off" and inst._pick_on:value()) and i18n.STATE_ON or i18n.STATE_OFF
+    local sum_state = (cfg.enableSummon and inst._summon_on:value() and props.summon_amount > 0) and i18n.STATE_ON or i18n.STATE_OFF
+
+    return string.format(
+        i18n.INSPECT_FMT,
+        lv,
+        math.floor(inst.exp or 0),
+        req,
+        pct,
+        props.damage,
+        props.planar_damage,
+        props.health_steal_ratio * 100,
+        props.slowing_rate * 100,
+        props.storm_chance,
+        props.spike_chance,
+        props.spike_amount_lower,
+        props.spike_amount_upper,
+        props.pick_up_range,
+        pick_state,
+        props.summon_amount,
+        sum_state
+    )
 end
 
 local function fn()
-  local inst = CreateEntity()
+    local inst = CreateEntity()
 
-  inst.entity:AddTransform()
-  inst.entity:AddAnimState()
-  inst.entity:AddSoundEmitter()
-  inst.entity:AddNetwork()
+    inst.entity:AddTransform()
+    inst.entity:AddAnimState()
+    inst.entity:AddSoundEmitter()
+    inst.entity:AddNetwork()
 
-  MakeInventoryPhysics(inst)
+    MakeInventoryPhysics(inst)
 
-  inst.AnimState:SetBank("senhai") --地上动画
-  inst.AnimState:SetBuild("senhai")
-  inst.AnimState:PlayAnimation("idle")
+    inst.AnimState:SetBank("senhai")
+    inst.AnimState:SetBuild("senhai")
+    inst.AnimState:PlayAnimation("idle")
 
-  -- inst:AddTag("sharp") --武器的标签跟攻击方式跟攻击音效有关 没有特殊的话就用这两个
-  -- inst:AddTag("pointy")
+    inst:AddTag("allow_action_on_impassable")
+    inst:AddTag("extinguisher")
+    inst:AddTag("senhai_staff")
 
-  -- inst:AddTag("irreplaceable")
+    MakeInventoryFloatable(inst, "small", nil, 0.68)
 
-  inst:AddTag("allow_action_on_impassable")
+    -- 严格遵循 DST 规范：全部 net_* 变量在 SetPristine() 之前声明！
+    inst._level = net_ushortint(inst.GUID, "senhai._level", "senhai_leveldirty")
+    inst._exp_pct = net_byte(inst.GUID, "senhai._exp_pct", "senhai_expdirty")
+    inst._pick_on = net_bool(inst.GUID, "senhai._pick_on", "senhai_pickdirty")
+    inst._hammer_on = net_bool(inst.GUID, "senhai._hammer_on", "senhai_hammerdirty")
+    inst._summon_on = net_bool(inst.GUID, "senhai._summon_on", "senhai_summondirty")
+    inst._level:set(0)
+    inst._exp_pct:set(0)
+    inst._pick_on:set(true)
+    inst._hammer_on:set(false)
+    inst._summon_on:set(true)
 
-  inst:AddTag("icestaff")
-  inst:AddTag("extinguisher")
-  -- inst:AddTag("waterproofer")
+    -- 挂载饥荒原生 spellbook 转盘组件（主客机双端必需在 SetPristine 前挂载）
+    inst:AddComponent("spellbook")
+    inst.components.spellbook:SetRadius(WHEEL_RADIUS)
+    inst.components.spellbook:SetFocusRadius(WHEEL_FOCUS_RADIUS)
+    inst.components.spellbook:SetCanUseFn(CanUseSpellBook)
+    inst.components.spellbook.opensound = "dontstarve/HUD/craft_open"
+    inst.components.spellbook.closesound = "dontstarve/HUD/craft_close"
+    inst.components.spellbook.executesound = nil
+    inst.components.spellbook.closeonexecute = true
+    RefreshSpellWheelItems(inst)
 
-  MakeInventoryFloatable(inst, "small", nil, 0.68)
+    inst.displaynamefn = DisplayNameFn
 
-  inst.entity:SetPristine()
+    inst.entity:SetPristine()
 
-  inst.level = net_ushortint(inst.GUID, "senhai._level", "leveldirty")
-  inst.level:set(0)
+    inst._light = CreateLight()
+    inst._light.entity:SetParent(inst.entity)
+    inst.OnRemoveEntity = OnRemoveEntity
 
-  inst.exp = 0
-
-  inst._light = CreateLight()
-  inst._light.entity:SetParent(inst.entity)
-
-  inst.displaynamefn = DisplayNameFx
-
-  TheInput:AddKeyDownHandler(
-    KEY_END,
-    function()
-      if not isLocalKeyEventReady(inst) then
-        return
-      end
-
-      SendModRPCToServer(MOD_RPC.senhai.TpToFriend, inst)
+    if not TheWorld.ismastersim then
+        inst:ListenForEvent("senhai_leveldirty", OnLocalLevelDirty)
+        inst:ListenForEvent("senhai_pickdirty", OnLocalToggleDirty)
+        inst:ListenForEvent("senhai_hammerdirty", OnLocalToggleDirty)
+        inst:ListenForEvent("senhai_summondirty", OnLocalToggleDirty)
+        return inst
     end
-  )
 
-  -- TheInput:AddKeyDownHandler(
-  --   KEY_T,
-  --   function()
-  --     if not isLocalKeyEventReady(inst) then
-  --       return
-  --     end
+    inst.exp = 0
+    inst._buddies = {}
+    inst._respawn_tasks = {}
 
-  --     SendModRPCToServer(MOD_RPC.senhai.SwitchSummon, inst)
-  --   end
-  -- )
+    inst:AddComponent("inspectable")
+    inst.components.inspectable.getspecialdescription = GetInspectDesc
 
-  TheInput:AddKeyDownHandler(
-    KEY_O,
-    function()
-      if not isLocalKeyEventReady(inst) then
-        return
-      end
+    inst:AddComponent("inventoryitem")
+    inst.components.inventoryitem.atlasname = resolvefilepath("images/inventoryimages/senhai.xml")
+    inst.components.inventoryitem.imagename = "senhai"
+    inst.components.inventoryitem:SetOnDroppedFn(OnDropped)
+    inst.components.inventoryitem:SetOnPutInInventoryFn(OnPutInInventory)
 
-      SendModRPCToServer(MOD_RPC.senhai.SwitchHammerAndShovel, inst)
-    end
-  )
+    inst:AddComponent("equippable")
+    inst.components.equippable:SetOnEquip(OnEquip)
+    inst.components.equippable:SetOnUnequip(OnUnequip)
 
-  if not TheWorld.ismastersim then
-    inst:ListenForEvent("leveldirty", OnLocalLevelChange)
+    inst:AddComponent("weapon")
+    inst.components.weapon:SetProjectile("senhai_projectile")
+    inst.components.weapon:SetOnAttack(OnAttack)
+
+    inst:AddComponent("planardamage")
+    inst.components.planardamage:SetBaseDamage(0)
+
+    inst:AddComponent("tool")
+    inst:AddComponent("oar")
+
+    -- 使用原生 SetAcceptStacks 支持整组批量喂食，deleteitemonaccept = false 以便在销毁前读取 Mod 物品组件属性智能估分
+    inst:AddComponent("trader")
+    inst.components.trader.acceptnontradable = true
+    inst.components.trader.deleteitemonaccept = false
+    inst.components.trader:SetAcceptStacks()
+    inst.components.trader:SetAcceptTest(AcceptTest)
+    inst.components.trader.onaccept = OnAcceptItem
+    inst.components.trader.onrefuse = OnRefuseItem
+
+    -- 供 RPC 调用的方法接口
+    inst.SyncBuddies = SyncBuddies
+    inst.DespawnBuddies = DespawnBuddies
+    inst.RefreshWeaponStats = RefreshWeaponStats
+
+    inst.OnSave = OnSave
+    inst.OnLoad = OnLoad
+
+    RefreshWeaponStats(inst, false)
 
     return inst
-  end
-
-  -- inst.Summons = {}
-  -- inst.SummonEnabled = true
-
-  -- inst:AddComponent("tradable")
-  inst:AddComponent("inspectable")
-  inst:AddComponent("inventoryitem")
-  inst:AddComponent("equippable")
-
-  inst:AddComponent("weapon")
-  inst.components.weapon:SetProjectile("senhai_projectile")
-
-  inst.components.weapon:SetOnAttack(onattack)
-  -- inst.components.weapon.onattack = onattack
-
-  inst:AddComponent("tool")
-
-  inst:AddComponent("oar")
-
-  inst.components.inventoryitem.atlasname = "images/inventoryimages/senhai.xml" --物品贴图
-
-  inst.AnimState:SetBloomEffectHandle("shaders/anim.ksh")
-
-  inst.components.inventoryitem:SetOnDroppedFn(OnDropped)
-  inst.components.inventoryitem:SetOnPutInInventoryFn(OnPutInInventory)
-
-  inst.components.equippable:SetOnEquip(onEquip)
-  inst.components.equippable:SetOnUnequip(onUnequip)
-
-  inst.OnRemoveEntity = OnRemoveEntity
-
-  -- MakeHauntableLaunch(inst)
-
-  inst:ListenForEvent("equipped", OnGetItemFromPlayer)
-
-  inst:AddComponent("trader")
-  inst.components.trader.acceptnontradable = true
-  inst.components.trader:SetAcceptTest(AcceptTest)
-  inst.components.trader.onaccept = OnGetItemFromPlayer
-  inst.components.trader.onrefuse = OnRefuseItem
-
-  inst.OnSave = onsave
-  inst.OnPreLoad = onpreload
-
-  return inst
 end
 
-return Prefab("senhai", fn, assets, {})
+return Prefab("senhai", fn, assets, prefabs)

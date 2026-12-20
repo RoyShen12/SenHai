@@ -1,297 +1,225 @@
-local function HasFriendlyLeader(inst, target)
-  local leader = inst.components.follower.leader
+local Helper = {}
 
-  local target_leader =
-    (target.components.follower ~= nil) and target.components.follower.leader or nil
-
-  if leader ~= nil and target_leader ~= nil then
-    if target_leader.components.inventoryitem then
-      target_leader = target_leader.components.inventoryitem:GetGrandOwner()
-      if target_leader == nil then
-        return true
-      end
+function Helper.SafeSay(player, text)
+    if player ~= nil and player:IsValid() and player.components ~= nil and player.components.talker ~= nil and text ~= nil and text ~= "" then
+        player.components.talker:Say(text)
     end
-
-    local PVP_enabled = TheNet:GetPVPEnabled()
-
-    return leader == target or
-      (target_leader ~= nil and
-        (target_leader == leader or (target_leader:HasTag("player") and not PVP_enabled))) or
-      (target.components.domesticatable and target.components.domesticatable:IsDomesticated() and
-        not PVP_enabled) or
-      (target.components.saltlicker and target.components.saltlicker.salted and not PVP_enabled)
-  elseif target_leader ~= nil and target_leader.components.inventoryitem then
-    target_leader = target_leader.components.inventoryitem:GetGrandOwner()
-    return target_leader ~= nil and target_leader:HasTag("senhai_holder")
-  end
-
-  return false
 end
 
-local function SpawnHealFx(inst, fx_prefab, scale)
-  local x, y, z = inst.Transform:GetWorldPosition()
-  local fx = SpawnPrefab(fx_prefab)
-  fx.Transform:SetNoFaced()
-  fx.Transform:SetPosition(x, y, z)
-
-  scale = scale or 1
-  fx.Transform:SetScale(scale, scale, scale)
-end
-
-local function GetOtherSpiders(inst, radius, tags)
-  local x, y, z = inst.Transform:GetWorldPosition()
-
-  local spiders =
-    TheSim:FindEntities(x, y, z, radius, nil, {"FX", "NOCLICK", "DECOR", "INLIMBO"}, tags) -- must tags, cant tags, must one of tags
-
-  local valid_spiders = {}
-
-  for _, spider in ipairs(spiders) do
-    if
-      spider:IsValid() and not spider.components.health:IsDead() and
-        not spider:HasTag("playerghost")
-     then
-      table.insert(valid_spiders, spider)
+function Helper.ResetLight(inst, intensity, falloff, radius)
+    if inst == nil or not inst:IsValid() or inst.Light == nil then
+        return
     end
-  end
-
-  return valid_spiders
-end
-
-return {
-  isLocalKeyEventReady = function(inst)
-    if ThePlayer == nil then
-      return false
-    end
-
-    local ActiveScreen = TheFrontEnd:GetActiveScreen()
-    local Name = ActiveScreen and ActiveScreen.name or ""
-
-    if Name:find("HUD") == nil then
-      return false
-    end
-
-    if inst.replica.inventoryitem == nil then
-      return false
-    end
-
-    if inst.replica.equippable == nil then
-      return false
-    end
-
-    if not inst.replica.inventoryitem:IsGrandOwner(ThePlayer) then
-      return false
-    end
-
-    if not inst.replica.equippable:IsEquipped() then
-      return false
-    end
-
-    return true
-  end,
-  ResetLight = function(inst, i, f, r)
-    inst.Light:SetIntensity(i)
-    inst.Light:SetColour(215 / 255, 205 / 255, 255 / 255)
-    inst.Light:SetFalloff(f)
-    inst.Light:SetRadius(r)
+    inst.Light:SetIntensity(intensity or 0.74)
+    inst.Light:SetColour(255 / 255, 238 / 255, 208 / 255)
+    inst.Light:SetFalloff(falloff or 0.40)
+    inst.Light:SetRadius(radius or 3.0)
     inst.Light:Enable(true)
-  end,
-  gainExp = function(player, amount, target, epic_mult)
-    epic_mult = epic_mult or 3
+end
 
-    if player.components.achievementmanager and player.components.achievementmanager.sumexp then
-      local old_say = player.components.talker.Say
-      player.components.talker.Say = function()
-      end
-
-      player.components.achievementmanager:sumexp(
-        player,
-        ((target ~= nil and target:IsValid() and target:HasTag("epic")) and 3 or 1) * amount
-      )
-
-      player.components.talker.Say = old_say
+--- 安全兼容外部成就 Mod（判空防崩）
+function Helper.GainExternalExp(player, amount, target)
+    if player == nil or not player:IsValid() or amount == nil or amount <= 0 then
+        return
     end
-  end,
-  slowDownTarget = function(player, target, slow_mult, duration)
-    if
-      player and target and player:IsValid() and target:IsValid() and player.components.health and
-        not player.components.health:IsDead() and
-        player.components.combat:IsValidTarget(target) and
-        target.components.locomotor
-     then
-      if target:HasTag("epic") then
-        -- Boss has 1/3 effect
-        slow_mult = 1 - ((1 - slow_mult) * 0.33)
-      end
+    local am = player.components ~= nil and player.components.achievementmanager or nil
+    if am ~= nil and am.sumexp ~= nil then
+        local mult = (target ~= nil and target:IsValid() and target:HasTag("epic")) and 3 or 1
+        local talker = player.components.talker
+        local old_say = talker ~= nil and talker.Say or nil
+        if talker ~= nil then
+            talker.Say = function() end
+        end
+        pcall(function()
+            am:sumexp(player, amount * mult)
+        end)
+        if talker ~= nil and old_say ~= nil then
+            talker.Say = old_say
+        end
+    end
+end
 
-      target.components.locomotor:SetExternalSpeedMultiplier(player, "senhai", slow_mult)
-      player:DoTaskInTime(
-        duration,
-        function()
-          pcall(
-            function()
-              target.components.locomotor:RemoveExternalSpeedMultiplier(player, "senhai")
+--- 安全减速（硬性限制在 0.30 ~ 1.0，绝不产生负移速）
+function Helper.SlowDownTarget(attacker, target, slow_rate, duration)
+    if attacker == nil or target == nil or not attacker:IsValid() or not target:IsValid() then
+        return
+    end
+    if target.components == nil or target.components.locomotor == nil then
+        return
+    end
+    if target.components.health ~= nil and target.components.health:IsDead() then
+        return
+    end
+
+    local rate = math.max(0.0, math.min(0.70, slow_rate or 0.15))
+    if target:HasTag("epic") then
+        rate = rate * 0.33
+    end
+    local mult = math.max(0.30, 1.0 - rate)
+    local dur = math.max(0.5, math.min(6.0, duration or 1.5))
+
+    target.components.locomotor:SetExternalSpeedMultiplier(target, "senhai_slow", mult)
+    if target._senhai_slow_task ~= nil then
+        target._senhai_slow_task:Cancel()
+        target._senhai_slow_task = nil
+    end
+    target._senhai_slow_task = target:DoTaskInTime(dur, function(ent)
+        ent._senhai_slow_task = nil
+        if ent:IsValid() and ent.components ~= nil and ent.components.locomotor ~= nil then
+            ent.components.locomotor:RemoveExternalSpeedMultiplier(ent, "senhai_slow")
+        end
+    end)
+end
+
+--- 安全外部移速激励（绝不篡改 locomotor.runspeed/walkspeed，支持刷新持续时间）
+function Helper.BoostPlayerSpeed(player, speed_mult, duration)
+    if player == nil or not player:IsValid() or player.components == nil or player.components.locomotor == nil then
+        return
+    end
+    local mult = math.max(1.02, math.min(1.35, speed_mult or 1.15))
+    local dur = math.max(0.3, math.min(5.0, duration or 1.5))
+
+    player.components.locomotor:SetExternalSpeedMultiplier(player, "senhai_storm_boost", mult)
+    if player._senhai_boost_task ~= nil then
+        player._senhai_boost_task:Cancel()
+        player._senhai_boost_task = nil
+    end
+    player._senhai_boost_task = player:DoTaskInTime(dur, function(ent)
+        ent._senhai_boost_task = nil
+        if ent:IsValid() and ent.components ~= nil and ent.components.locomotor ~= nil then
+            ent.components.locomotor:RemoveExternalSpeedMultiplier(ent, "senhai_storm_boost")
+        end
+    end)
+end
+
+--- 严格判定是否允许作为友军/召唤物/AOE 的攻击目标（绝不误伤队友、随从、建筑墙体）
+function Helper.IsValidHostileTarget(attacker, target, primary_target)
+    if target == nil or not target:IsValid() or target:IsInLimbo() then
+        return false
+    end
+    if target == attacker then
+        return false
+    end
+    if target.components == nil or target.components.combat == nil or target.components.health == nil then
+        return false
+    end
+    if target.components.health:IsDead() then
+        return false
+    end
+    if target:HasTag("playerghost") or target:HasTag("wall") or target:HasTag("senhai_buddy") then
+        return false
+    end
+    local prefab = target.prefab or ""
+    if string.find(prefab, "wall", 1, true) ~= nil or string.find(prefab, "fence", 1, true) ~= nil then
+        return false
+    end
+
+    local pvp = TheNet ~= nil and TheNet:GetPVPEnabled() or false
+    if not pvp then
+        if target:HasTag("player") or target:HasTag("companion") then
+            return false
+        end
+        local leader = target.components.follower ~= nil and target.components.follower.leader or nil
+        if leader ~= nil and leader:IsValid() and (leader:HasTag("player") or leader == attacker) then
+            return false
+        end
+    end
+
+    if attacker ~= nil and attacker:IsValid() and attacker.components ~= nil and attacker.components.combat ~= nil then
+        if not attacker.components.combat:CanTarget(target) then
+            return false
+        end
+    end
+
+    local is_hostile = target:HasTag("monster")
+        or target:HasTag("hostile")
+        or target.components.combat.target == attacker
+        or (primary_target ~= nil and primary_target:IsValid() and target.prefab == primary_target.prefab)
+
+    return is_hostile
+end
+
+--- 红金猪猪圣光柱 AOE 生成（单座巨型大法阵精准落于目标脚下，视觉圈 1:1 等同真实 AOE 范围！）
+function Helper.DoSpikeAttack(attacker, center, amount, damage, planar_damage, latency, dithering, attack_radius)
+    if attacker == nil or not attacker:IsValid() or center == nil or not center:IsValid() then
+        return
+    end
+    local x, _, z = center.Transform:GetWorldPosition()
+    local radius = math.max(2.4, attack_radius or 2.8)
+    local pillar = SpawnPrefab("moonspider_spike_senhai")
+    if pillar ~= nil then
+        pillar.attack_radius = radius
+        pillar.planar_damage = planar_damage or 0
+        pillar.components.combat:SetDefaultDamage(damage or 24)
+        pillar.Transform:SetPosition(x, 0, z)
+        -- 620px 源码中地上红金法阵外圈实像素横轴直径约 435px；DST 1.0 世界半径 ≈ 80px（直径 160px）
+        -- 精准 1:1 缩放，让地上亮起的红金猪猪法阵外圈边缘就是真实的 AOE 伤害边界！
+        local visual_scale = math.max(1.0, (radius * 160.0) / 435.0)
+        pillar.Transform:SetScale(visual_scale, visual_scale, visual_scale)
+        pillar:SetOwner(attacker)
+        pillar.latency = latency or 0.50
+    end
+end
+
+--- 检查玩家在当前装备栏配置（原版 BODY / 五格 BACK / 六格）下是否还有空余格位
+function Helper.HasInventorySpace(owner, min_empty)
+    min_empty = min_empty or 2
+    if owner == nil or owner.components == nil or owner.components.inventory == nil then
+        return false
+    end
+    local inv = owner.components.inventory
+    local empty = 0
+    for j = 1, inv:GetNumSlots() do
+        if inv:GetItemInSlot(j) == nil then
+            empty = empty + 1
+            if empty >= min_empty then
+                return true
             end
-          )
         end
-      )
-    end
-  end,
-  summonRetargetFn = function(inst)
-    local function IsValidTarget(guy)
-      return guy.components.health and not guy.components.health:IsDead() and
-        inst.components.combat:CanTarget(guy) and
-        -- not guy:HasTag("senhai_summons") and
-        not (inst.components.follower ~= nil and inst.components.follower.leader == guy) and
-        not HasFriendlyLeader(inst, guy) and
-        not (inst.components.follower ~= nil and inst.components.follower.leader ~= nil and
-          inst.components.follower.leader:HasTag("player") and
-          guy:HasTag("player") and
-          not TheNet:GetPVPEnabled()) and
-        not (inst.components.follower ~= nil and inst.components.follower.leader ~= nil and
-          inst.components.follower.leader.components.leader:IsFollower(guy))
     end
 
-    return FindEntity(
-      inst,
-      SpringCombatMod(TUNING.TALLBIRD_TARGET_DIST),
-      IsValidTarget,
-      {"_combat", "_health", "character"},
-      {"INLIMBO"}
-    )
-  end,
-  MakeHealerSpiderDoHeal = function(inst)
-    return function(spider_inst)
-      local scale = 1.35
-
-      SpawnHealFx(spider_inst, "spider_heal_ground_fx", scale)
-      SpawnHealFx(spider_inst, "spider_heal_fx", scale)
-
-      local other_spiders =
-        GetOtherSpiders(
-        spider_inst,
-        TUNING.SPIDER_HEALING_RADIUS,
-        {"senhai_holder", "senhai_summons", "_combat", "_health"}
-      )
-
-      local leader = spider_inst.components.follower.leader
-
-      for _, spider in ipairs(other_spiders) do
-        local target = spider.components.combat.target
-
-        -- Don't heal the spider if it's targetting us / our leader / our leader's other followers
-        local targetting_us =
-          target ~= nil and
-          (target == spider_inst or
-            (leader ~= nil and (target == leader or leader.components.leader:IsFollower(target))))
-
-        -- Don't heal the spider if it's leader is targetting us / our leader / our leader's other followers
-        local spider_leader =
-          spider.components.follower and spider.components.follower.leader or nil
-        local their_targetting_us =
-          (spider_leader ~= nil and
-          (spider_leader.components.combat.target == spider_inst or
-            (leader ~= nil and
-              (spider_leader.components.combat.target == leader or
-                leader.components.leader:IsFollower(spider_leader.components.combat.target)))))
-        -- Don't heal the spider if it's leader's other followers are targetting us / our leader / our leader's other followers
-        if spider_leader and spider_leader.components.leader then
-          for spider_leader_follower, v in pairs(spider_leader.components.leader.followers) do
-            if
-              spider_leader_follower:IsValid() and spider_leader_follower.components.combat and
-                spider_leader_follower.components.health and
-                not spider_leader_follower.components.health:IsDead() and
-                spider_leader_follower.components.follower ~= nil
-             then
-              their_targetting_us =
-                their_targetting_us and
-                spider_leader_follower.components.combat.target == spider_inst or
-                (leader ~= nil and
-                  (spider_leader_follower.components.combat.target == leader or
-                    leader.components.leader:IsFollower(
-                      spider_leader_follower.components.combat.target
-                    )))
+    local overflow = inv:GetOverflowContainer()
+    if overflow ~= nil and overflow.GetNumSlots ~= nil then
+        for j = 1, overflow:GetNumSlots() do
+            if overflow:GetItemInSlot(j) == nil then
+                empty = empty + 1
+                if empty >= min_empty then
+                    return true
+                end
             end
-          end
         end
+    end
+    return empty >= min_empty
+end
 
-        -- Don't heal the spider if we're targetting it / our leader is targetting it / our leader's other followers is targetting it
-        local targetted_by_us =
-          spider_inst.components.combat.target == spider or
-          (leader ~= nil and
-            (leader.components.combat:TargetIs(spider) or
-              leader.components.leader:IsTargetedByFollowers(spider)))
-
-        if not (targetting_us or targetted_by_us or their_targetting_us) then
-          spider.components.health:DoDelta(
-            spider:HasTag("senhai_holder") and inst.summon_spider_healer_heal_player_amount or
-              inst.summon_spider_healer_heal_friends_amount,
-            false,
-            spider_inst.prefab
-          )
-          spider.components.combat.externaldamagemultipliers:SetModifier(
-            inst,
-            1.15,
-            "senhai_spider_healer_buff"
-          )
-          inst:DoTaskInTime(
-            2,
-            function()
-              spider.components.combat.externaldamagemultipliers:RemoveModifier(
-                inst,
-                "senhai_spider_healer_buff"
-              )
+--- 检查玩家是否能装下自动采摘产出的物品（只要有至少 1 个空格，或者包里已有未满堆叠的同类物品即返回 true）
+function Helper.CanAcceptProduct(owner, product_prefab)
+    if owner == nil or owner.components == nil or owner.components.inventory == nil then
+        return false
+    end
+    if Helper.HasInventorySpace(owner, 1) then
+        return true
+    end
+    if product_prefab == nil then
+        return false
+    end
+    local inv = owner.components.inventory
+    local function has_partial_stack(container)
+        if container == nil or container.GetNumSlots == nil then
+            return false
+        end
+        for j = 1, container:GetNumSlots() do
+            local item = container:GetItemInSlot(j)
+            if item ~= nil and item.prefab == product_prefab
+                and item.components.stackable ~= nil
+                and not item.components.stackable:IsFull()
+            then
+                return true
             end
-          )
-
-          SpawnHealFx(spider, "spider_heal_target_fx")
         end
-      end
-
-      spider_inst.healtime = GetTime()
+        return false
     end
-  end,
-  DoSpikeAttack = function(attacker, center, amount, damage, latency, dithering, attack_radius)
-    local x, y, z = center.Transform:GetWorldPosition()
-    local inital_r = dithering or 2
+    return has_partial_stack(inv) or has_partial_stack(inv:GetOverflowContainer())
+end
 
-    x = GetRandomWithVariance(x, inital_r)
-    z = GetRandomWithVariance(z, inital_r)
-
-    local variations = {}
-
-    for i = 1, amount do
-      table.insert(variations, i)
-    end
-
-    shuffleArray(variations)
-
-    local dtheta = PI * 2 / amount
-
-    for i = 1, amount do
-      local radius = dithering / 2 * 1.1 + math.random() * 1.75
-      local theta = i * dtheta + math.random() * dtheta * 0.8 + dtheta * 0.2
-      local x1 = x + radius * math.cos(theta)
-      local z1 = z + radius * math.sin(theta)
-      if
-        TheWorld.Map:IsVisualGroundAtPoint(x1, 0, z1) and
-          not TheWorld.Map:IsPointNearHole(Vector3(x1, 0, z1))
-       then
-        local spike = SpawnPrefab("moonspider_spike_senhai")
-        spike.attack_radius = attack_radius
-        spike.components.combat:SetDefaultDamage(damage)
-        spike.Transform:SetPosition(x1, 0, z1)
-        spike:SetOwner(attacker) -- inst.spider = attacker
-        spike.latency = latency
-
-        if variations[i + 1] ~= nil and variations[i + 1] ~= 1 and variations[i + 1] <= 5 then
-          spike.AnimState:OverrideSymbol(
-            "spike01",
-            "spider_spike",
-            "spike0" .. tostring(variations[i + 1])
-          )
-        end
-      end
-    end
-  end
-}
+return Helper

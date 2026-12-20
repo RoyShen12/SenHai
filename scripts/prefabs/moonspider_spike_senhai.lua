@@ -1,170 +1,167 @@
-local assets = {
-  Asset("ANIM", "anim/spider_spike.zip")
+local Helper = require("common-helper")
+
+local aoe_assets = {
+    Asset("ANIM", "anim/senhai_aoe_pillar.zip"),
 }
 
-local prefabs = {
-  "erode_ash"
+local impact_assets = {
+    Asset("ANIM", "anim/senhai_impact_fx.zip"),
 }
 
 local function KeepTargetFn()
-  return false
+    return false
 end
 
-local function shouldhit(inst, target)
-  -- not casting spider
-  if inst.spider == target then
-    return false
-  end
-
-  -- other player's and their followers
-  if
-      not TheNet:GetPVPEnabled() and
-      (target:HasTag("player") or
-        (target.components.follower ~= nil and target.components.follower.leader ~= nil and
-          target.components.follower.leader:HasTag("player")))
-  then
-    return false
-  end
-
-  return true
-end
-
-local RETARGET_MUST_TAGS = { "_combat" }
+-- 移除旧版的 "shadow" 和 "flying" 排除，让猪猪圣光柱 AOE 可命中影怪、暗影裂隙生物以及龙蝇/蜂后/天体等飞行 Boss
+local RETARGET_MUST_TAGS = { "_combat", "_health" }
 local RETARGET_CANT_TAGS = {
-  "flying",
-  "shadow",
-  "ghost",
-  "FX",
-  "NOCLICK",
-  "DECOR",
-  "INLIMBO",
-  "playerghost"
+    "FX",
+    "NOCLICK",
+    "DECOR",
+    "INLIMBO",
+    "playerghost",
+    "senhai_buddy",
 }
 
 local function DoAttack(inst)
-  local attacker = (inst.spider ~= nil and inst.spider:IsValid()) and inst.spider or inst
-  -- local old_damage = attacker.components.combat.defaultdamage
-  local spike_damage = inst.components.combat.defaultdamage
+    local attacker = (inst.spider ~= nil and inst.spider:IsValid()) and inst.spider or inst
+    local aoe_damage = (inst.components.combat ~= nil and inst.components.combat.defaultdamage) or 16
+    local planar_dmg = inst.planar_damage or 0
+    local attack_radius = inst.attack_radius or 2.0
 
-  -- attacker.components.combat.ignorehitrange = true
-  -- attacker.components.combat:SetDefaultDamage(spike_damage)
+    local spdmg = planar_dmg > 0 and { planar = planar_dmg } or nil
 
-  local x, y, z = inst.Transform:GetWorldPosition()
-  for _, v in ipairs(
-    TheSim:FindEntities(x, y, z, inst.attack_radius + 3, RETARGET_MUST_TAGS, RETARGET_CANT_TAGS)
-  ) do
-    if
-        v:IsValid() and not v:IsInLimbo() and v.components.combat and
-        not (v.components.health ~= nil and v.components.health:IsDead()) and
-        (v:HasTag("monster") or v.components.combat.target == attacker) and
-        not v:HasTag("wall") and
-        string.find(v.prefab, "wall") == nil and
-        string.find(v.prefab, "fence") == nil and
-        shouldhit(inst, v)
-    then
-      local range = inst.attack_radius + v:GetPhysicsRadius(.5)
-      if v:GetDistanceSqToPoint(x, y, z) < range * range and inst.components.combat:CanTarget(v) then
-        -- attacker.components.combat:DoAttack(v)
-        v.components.combat:GetAttacked(attacker, spike_damage, inst)
-        -- gain exp (1/4)
-        pcall(
-          function()
-            require("common-helper").gainExp(
-              attacker,
-              attacker.components.combat:GetWeapon().exp_from_hit * 0.25,
-              v
-            )
-          end
-        )
-      end
+    local x, y, z = inst.Transform:GetWorldPosition()
+    local ents = TheSim:FindEntities(x, y, z, attack_radius + 2.5, RETARGET_MUST_TAGS, RETARGET_CANT_TAGS)
+
+    for _, v in ipairs(ents) do
+        if Helper.IsValidHostileTarget(attacker, v) then
+            local range = attack_radius + v:GetPhysicsRadius(0.5)
+            if v:GetDistanceSqToPoint(x, y, z) < range * range and inst.components.combat:CanTarget(v) then
+                v.components.combat:GetAttacked(attacker, aoe_damage, inst, nil, spdmg)
+                if attacker ~= nil and attacker:IsValid() and attacker.components ~= nil and attacker.components.combat ~= nil then
+                    local weapon = attacker.components.combat:GetWeapon()
+                    if weapon ~= nil and weapon.exp_from_hit ~= nil then
+                        Helper.GainExternalExp(attacker, weapon.exp_from_hit * 0.25, v)
+                    end
+                end
+            end
+        end
     end
-  end
-
-  -- attacker.components.combat.ignorehitrange = false
-  -- attacker.components.combat:SetDefaultDamage(old_damage)
 end
 
 local function KillSpike(inst)
-  if not inst.killed then
+    if inst.killed then
+        return
+    end
+    inst.killed = true
     if inst.attack_task ~= nil then
-      inst.attack_task:Cancel()
-      inst.attack_task = nil
-      inst:Remove()
-    else
-      inst.killed = true
-
-      if inst.lifespan_task ~= nil then
+        inst.attack_task:Cancel()
+        inst.attack_task = nil
+    end
+    if inst.lifespan_task ~= nil then
         inst.lifespan_task:Cancel()
         inst.lifespan_task = nil
-      end
-
-      inst.AnimState:PlayAnimation("spike_pst")
-
-      DoAttack(inst)
-
-      inst.SoundEmitter:PlaySound("turnoftides/creatures/together/spider_moon/break")
-      inst:DoTaskInTime(inst.AnimState:GetCurrentAnimationLength() + 2 * FRAMES, inst.Remove)
     end
-  end
+    if inst:IsValid() then
+        inst:Remove()
+    end
 end
 
-local function StartAttack(inst)
-  inst.attack_task = nil
+local function StartBurst(inst)
+    inst.attack_task = nil
+    if inst.killed or not inst:IsValid() then
+        return
+    end
 
-  inst.AnimState:PlayAnimation("spike_pre")
-  inst.SoundEmitter:PlaySoundWithParams(
-    "turnoftides/creatures/together/spider_moon/spike",
-    { intensity = math.random() }
-  )
-  inst.AnimState:PushAnimation("spike_loop")
+    -- 圣光柱冲天 + 飞天圣光小猪虚影腾空 + 白羽绯红花瓣爆发！
+    inst.AnimState:PlayAnimation("burst", false)
+    inst.SoundEmitter:PlaySound("dontstarve/common/staff_star_create")
 
-  inst.lifespan_task =
-      inst:DoTaskInTime((inst.latency or 2) * math.random(400, 600) / 1000, KillSpike)
+    -- 爆发瞬间单次结算高额范围物理 + 位面伤害
+    DoAttack(inst)
 
-  DoAttack(inst)
+    inst:ListenForEvent("animover", KillSpike)
+    -- 兜底防残留
+    inst.lifespan_task = inst:DoTaskInTime(0.95, KillSpike)
 end
 
-local function SetOwner(inst, spider)
-  inst.spider = spider
+local function SetOwner(inst, owner)
+    inst.spider = owner
 end
 
-local function fn()
-  local inst = CreateEntity()
+local function aoe_fn()
+    local inst = CreateEntity()
 
-  inst.entity:AddTransform()
-  inst.entity:AddAnimState()
-  inst.entity:AddSoundEmitter()
-  inst.entity:AddNetwork()
+    inst.entity:AddTransform()
+    inst.entity:AddAnimState()
+    inst.entity:AddSoundEmitter()
+    inst.entity:AddNetwork()
 
-  inst.AnimState:SetBank("spider_spike")
-  inst.AnimState:SetBuild("spider_spike")
-  inst.AnimState:PlayAnimation("empty")
-  inst.AnimState:SetFinalOffset(1)
+    inst.AnimState:SetBank("senhai_aoe_pillar")
+    inst.AnimState:SetBuild("senhai_aoe_pillar")
+    inst.AnimState:PlayAnimation("charge_pre", false)
+    inst.AnimState:PushAnimation("charge_loop", true)
+    inst.AnimState:SetLightOverride(0.75)
+    inst.AnimState:SetFinalOffset(2)
 
-  inst:AddTag("NOCLICK")
-  inst:AddTag("notarget")
-  inst:AddTag("groundspike")
+    inst:AddTag("FX")
+    inst:AddTag("NOCLICK")
+    inst:AddTag("notarget")
+    inst:AddTag("groundspike")
 
-  inst.entity:SetPristine()
+    inst.entity:SetPristine()
 
-  if not TheWorld.ismastersim then
+    if not TheWorld.ismastersim then
+        return inst
+    end
+
+    inst.persists = false
+    inst.attack_radius = 2.0
+    inst.planar_damage = 0
+    inst.latency = 0.55
+
+    inst:AddComponent("combat")
+    inst.components.combat:SetKeepTargetFunction(KeepTargetFn)
+
+    inst.KillSpike = KillSpike
+    inst.SetOwner = SetOwner
+
+    -- 地面红金猪猪星阵聚能 0.36~0.52s 后冲天爆发（清脆利落且预告充分）
+    inst.attack_task = inst:DoTaskInTime(0.36 + math.random() * 0.14, StartBurst)
+
     return inst
-  end
-
-  inst:AddComponent("combat")
-  inst.components.combat:SetKeepTargetFunction(KeepTargetFn)
-
-  inst.persists = false
-
-  inst.KillSpike = function()
-    KillSpike(inst)
-  end
-
-  inst.attack_task = inst:DoTaskInTime(math.random() * 0.25, StartAttack)
-
-  inst.SetOwner = SetOwner
-
-  return inst
 end
 
-return Prefab("moonspider_spike_senhai", fn, assets, prefabs)
+-- 定稿 B：四翼红金猪头法阵命中炸开 FX（独立短时爆裂，绝不拖慢攻速！）
+local function impact_fn()
+    local inst = CreateEntity()
+
+    inst.entity:AddTransform()
+    inst.entity:AddAnimState()
+    inst.entity:AddNetwork()
+
+    inst.AnimState:SetBank("senhai_impact_fx")
+    inst.AnimState:SetBuild("senhai_impact_fx")
+    inst.AnimState:PlayAnimation("burst", false)
+    inst.AnimState:SetLightOverride(0.85)
+    inst.AnimState:SetFinalOffset(3)
+
+    inst:AddTag("FX")
+    inst:AddTag("NOCLICK")
+
+    inst.entity:SetPristine()
+
+    if not TheWorld.ismastersim then
+        return inst
+    end
+
+    inst.persists = false
+    inst:ListenForEvent("animover", inst.Remove)
+    inst:DoTaskInTime(0.8, inst.Remove)
+
+    return inst
+end
+
+return Prefab("moonspider_spike_senhai", aoe_fn, aoe_assets),
+    Prefab("senhai_impact_fx", impact_fn, impact_assets)
