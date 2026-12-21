@@ -29,8 +29,11 @@ local ZH = {
     SUMMON_DISABLED = "服务器配置已关闭召唤伙伴",
 
     TP_SUCCESS = "猪猪传送！抵达森海持有者身边",
+    TP_SUCCESS_TO = "猪猪传送！抵达 %s 身边",
     TP_NO_COST = "传送需要至少 30 点饥饿值与 30 点理智值！",
-    TP_NO_TARGET = "附近没有其他正手持猪猪杖的队友！",
+    TP_NO_TARGET = "当前世界没有其他携带猪猪杖的队友！",
+    TP_TARGET_GONE = "该队友已离线、阵亡或未携带猪猪杖！",
+    TP_UNSAFE_POS = "目标队友当前位置无法安全落脚！",
     TP_PVP_BLOCK = "PVP 模式下无法传送！",
 
     REFUSE_CONTAINER = "这里面还装着东西，猪猪不敢吞！",
@@ -63,6 +66,9 @@ local ZH = {
     WHEEL_SUMMON_LOCKED = "猪猪灵伙伴（Lv.10解锁）",
     WHEEL_SUMMON_DISABLED = "猪猪灵伙伴（配置已关）",
     WHEEL_TP = "猪猪传送（找队友）",
+    WHEEL_TP_EMPTY = "猪猪传送（暂无队友带杖）",
+    WHEEL_TP_TO = "传送 → %s",
+    WHEEL_TP_PICK = "猪猪传送（选队友 · %d人）",
 
     BUDDY_NAMES = {
         spider = "小叽居",
@@ -94,8 +100,11 @@ local EN = {
     SUMMON_DISABLED = "Companions are disabled in server config",
 
     TP_SUCCESS = "Teleported to another Pig Staff holder!",
+    TP_SUCCESS_TO = "Teleported to %s!",
     TP_NO_COST = "Requires at least 30 Hunger and 30 Sanity!",
-    TP_NO_TARGET = "No other player is holding a Pig Staff!",
+    TP_NO_TARGET = "No other player in this shard is carrying a Pig Staff!",
+    TP_TARGET_GONE = "That teammate is offline, dead, or no longer carrying a Pig Staff!",
+    TP_UNSAFE_POS = "Cannot safely land at that teammate's current location!",
     TP_PVP_BLOCK = "Teleport is disabled in PVP mode!",
 
     REFUSE_CONTAINER = "Empty that container before feeding it!",
@@ -128,6 +137,9 @@ local EN = {
     WHEEL_SUMMON_LOCKED = "Companions (Lv.10)",
     WHEEL_SUMMON_DISABLED = "Companions (Disabled)",
     WHEEL_TP = "Piggy Teleport",
+    WHEEL_TP_EMPTY = "Teleport (No Teammates)",
+    WHEEL_TP_TO = "Teleport -> %s",
+    WHEEL_TP_PICK = "Teleport (Pick · %d)",
 
     BUDDY_NAMES = {
         spider = "Piggy Spider",

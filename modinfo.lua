@@ -13,7 +13,7 @@ local desc_zh = [[
 - 空手右键已装备的武器打开转盘：切换锤铲 / 自动拾取 / 猪猪灵 / 队友传送
 - 击杀 Boss 掉落七色魔豆（1颗临时Buff，吃满3颗永久生效，聊天输 #bean 查进度）
 - Boss 每次被击杀下次刷新会更强，上限与幅度可调
-- 坎普斯背包、大理石甲、铥甲、三法杖耐久等原版增强均可在设置里单独开关]]
+- 坎普斯背包（30格）、大理石甲、铥甲、女武神头盔、三法杖耐久等原版增强均可在设置里单独开关]]
 
 local desc_en = [[
 - Craft in Weapons tab (1 Torch + 1 Spear + 1 Pig Skin)
@@ -21,14 +21,14 @@ local desc_en = [[
 - Ranged magic orbs with lifesteal, slow, Planar Damage (Lv.15+), Storm & Starlight Pillar AoE
 - Periodic hunger-to-HP regen and co-op ally healing; constant light, speed boost, axe/pickaxe/oar
 - Auto-pickup (auto-harvest at Lv.20, ignores manually dropped items) & 9 piggy companions from Lv.10
-- Right-click equipped staff to open native wheel: Hammer/Shovel, Auto-Pickup, Companions, Teleport
+- Right-click equipped staff to open native wheel: Hammer/Shovel, Auto-Pickup, Companions, Teammate Teleport
 - Bosses drop 7 Magic Beans (1 for temp buff, 3 for permanent; type #bean in chat) and grow stronger each defeat up to a configurable cap
-- Individual vanilla gear buffs are configurable separately in mod settings]]
+- Individual vanilla gear buffs (Krampus Sack, Marble/Thulecite/Wigfrid Helms, etc.) are configurable separately]]
 
 description = is_uploader and (desc_zh .. "\n\n---\n\n" .. desc_en) or (is_zh and desc_zh or desc_en)
 
 author = "吵吵机器人"
-version = "3.0.0"
+version = "3.0.1"
 forumthread = ""
 
 dst_compatible = true
@@ -195,10 +195,10 @@ configuration_options = {
     {
         name = "enableKrampusSack",
         label = is_zh and "坎普斯背包扩展" or "Krampus Sack Capacity",
-        hover = is_zh and "是否将坎普斯背包容量扩展为 3×10 共 30 格" or "Expand Krampus Sack from 14 to 30 slots (3x10)",
+        hover = is_zh and "将坎普斯背包扩展为 30 格，同时适配融合布局（2×15 双排对齐）与分离布局（3×10）" or "Expand Krampus Sack to 30 slots with both Integrated (2x15) and Separated (3x10) layout support",
         options = {
             { description = vanilla_txt, data = false },
-            { description = is_zh and "30 格（3×10）" or "30 Slots (3x10)", data = true },
+            { description = is_zh and "30 格（融合2×15 / 分离3×10）" or "30 Slots (2x15 / 3x10)", data = true },
         },
         default = true,
     },
@@ -221,6 +221,17 @@ configuration_options = {
             { description = vanilla_txt, data = "off" },
             { description = is_zh and "适中（3倍耐久 / 1.05移速）" or "Balanced (3x HP / 1.05x Speed)", data = "mid" },
             { description = is_zh and "变态（15倍耐久 / 1.05移速）" or "OP (15x HP / 1.05x Speed)", data = "legacy" },
+        },
+        default = "off",
+    },
+    {
+        name = "buffWathgrithrHat",
+        label = is_zh and "女武神头盔增强" or "Wigfrid Helms Buff",
+        hover = is_zh and "同时适配女武神战斗头盔与统帅头盔，单独调整耐久、减伤、移速、防水与位面防御" or "Buff both Battle Helm & Commander's Helm (durability, absorption, speed, waterproof & planar defense)",
+        options = {
+            { description = vanilla_txt, data = "off" },
+            { description = is_zh and "适中（3倍耐久 / 85~88%减伤 / 1.05移速）" or "Balanced (3x HP / 85-88% Def / 1.05x Speed)", data = "mid" },
+            { description = is_zh and "变态（15倍耐久 / 92~95%减伤 / 1.15移速 / 满防水防雷+位面防）" or "OP (15x HP / 92-95% Def / 1.15x Speed / 100% Rain & Planar)", data = "op" },
         },
         default = "off",
     },

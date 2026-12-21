@@ -369,6 +369,82 @@ local function AutoHealTick(inst, owner)
     end
 end
 
+local function HasSenHaiInInventory(player)
+    if player == nil or not player:IsValid() then
+        return false
+    end
+    if player:HasTag("playerghost") or player.components == nil or player.components.inventory == nil then
+        return false
+    end
+    if player.components.health ~= nil and player.components.health:IsDead() then
+        return false
+    end
+    local inv = player.components.inventory
+    local hand = inv:GetEquippedItem(EQUIPSLOTS.HANDS)
+    if hand ~= nil and hand:IsValid() and hand.prefab == "senhai" then
+        return true
+    end
+    local active = inv:GetActiveItem()
+    if active ~= nil and active:IsValid() and active.prefab == "senhai" then
+        return true
+    end
+    local found = inv:FindItem(function(it)
+        return it ~= nil and it:IsValid() and it.prefab == "senhai"
+    end)
+    return found ~= nil
+end
+
+local function SanitizeTpField(str)
+    if type(str) ~= "string" then
+        return ""
+    end
+    local s = string.gsub(str, "[\r\n\t]+", " ")
+    s = string.gsub(s, "^%s*(.-)%s*$", "%1")
+    return s
+end
+
+local function RefreshTpTargets(inst, owner)
+    if inst == nil or not inst:IsValid() or inst._tp_targets == nil then
+        return
+    end
+    if owner == nil or not owner:IsValid() then
+        if inst._tp_targets:value() ~= "" then
+            inst._tp_targets:set("")
+        end
+        return
+    end
+
+    local candidates = {}
+    for _, other in ipairs(AllPlayers or {}) do
+        if other ~= owner and other ~= nil and other:IsValid() and HasSenHaiInInventory(other) then
+            local uid = SanitizeTpField(other.userid or "")
+            if uid ~= "" then
+                local uname = SanitizeTpField((other.GetDisplayName ~= nil and other:GetDisplayName()) or other.name or uid)
+                if uname == "" then
+                    uname = uid
+                end
+                local uprefab = SanitizeTpField(other.prefab or "")
+                table.insert(candidates, { uid = uid, name = uname, prefab = uprefab })
+            end
+        end
+    end
+
+    table.sort(candidates, function(a, b)
+        return a.uid < b.uid
+    end)
+
+    local rows = {}
+    local limit = math.min(#candidates, 8)
+    for i = 1, limit do
+        local c = candidates[i]
+        rows[i] = c.uid .. "\t" .. c.name .. "\t" .. c.prefab
+    end
+    local encoded = table.concat(rows, "\n")
+    if inst._tp_targets:value() ~= encoded then
+        inst._tp_targets:set(encoded)
+    end
+end
+
 local function KillPeriodicTasks(inst)
     if inst._task_pick ~= nil then
         inst._task_pick:Cancel()
@@ -377,6 +453,10 @@ local function KillPeriodicTasks(inst)
     if inst._task_heal ~= nil then
         inst._task_heal:Cancel()
         inst._task_heal = nil
+    end
+    if inst._task_tp ~= nil then
+        inst._task_tp:Cancel()
+        inst._task_tp = nil
     end
 end
 
@@ -388,6 +468,8 @@ local function StartPeriodicTasks(inst, owner)
     local props = inst._props or CalcProps(inst._level:value())
     inst._task_pick = inst:DoPeriodicTask(PICK_PERIOD, AutoPickupTick, nil, owner)
     inst._task_heal = inst:DoPeriodicTask(props.periodic_heal_cd or 8.0, AutoHealTick, nil, owner)
+    RefreshTpTargets(inst, owner)
+    inst._task_tp = inst:DoPeriodicTask(1.5, RefreshTpTargets, nil, owner)
 end
 
 -- ======================== 刷新全部属性（含位面伤害 & 升级即时刷周期） ========================
@@ -821,6 +903,51 @@ local function GetInvAtlas(tex, fallback)
     return fallback
 end
 
+local function ParseTpTargets(encoded)
+    local list = {}
+    if type(encoded) ~= "string" or encoded == "" then
+        return list
+    end
+    for line in string.gmatch(encoded, "[^\n]+") do
+        local uid, uname, uprefab = string.match(line, "^([^\t]+)\t([^\t]+)\t?(.*)$")
+        if uid ~= nil and uid ~= "" then
+            table.insert(list, {
+                userid = uid,
+                name = (uname ~= nil and uname ~= "") and uname or uid,
+                prefab = uprefab or "",
+            })
+        end
+    end
+    return list
+end
+
+local function GetTeammateWheelIcon(prefab)
+    if type(prefab) == "string" and prefab ~= "" then
+        if DST_CHARACTERLIST ~= nil and table.contains(DST_CHARACTERLIST, prefab) then
+            return "images/avatars.xml", "avatar_" .. prefab .. ".tex", true
+        end
+        local mod_atlas = "images/avatars/avatar_" .. prefab .. ".xml"
+        if softresolvefilepath ~= nil and softresolvefilepath(mod_atlas) ~= nil then
+            return mod_atlas, "avatar_" .. prefab .. ".tex", true
+        end
+    end
+    return GetInvAtlas("telestaff.tex", "images/inventoryimages3.xml"), "telestaff.tex", false
+end
+
+local function NormalizeAvatarButton(w)
+    if w ~= nil and w.image ~= nil and w.image.GetSize ~= nil then
+        local iw, ih = w.image:GetSize()
+        local max_dim = math.max(iw or 0, ih or 0)
+        if max_dim > 0 then
+            local scale = 80 / max_dim
+            w:SetScale(scale)
+            if w.image.SetRadiusForRayTraces ~= nil then
+                w.image:SetRadiusForRayTraces(WHEEL_HIT_RADIUS / scale)
+            end
+        end
+    end
+end
+
 local function RefreshSpellWheelItems(inst)
     if inst.components.spellbook == nil then
         return
@@ -848,6 +975,66 @@ local function RefreshSpellWheelItems(inst)
         summon_label = i18n.WHEEL_SUMMON_LOCKED
     else
         summon_label = summon_on and i18n.WHEEL_SUMMON_ON or i18n.WHEEL_SUMMON_OFF
+    end
+
+    local tp_list = ParseTpTargets(inst._tp_targets ~= nil and inst._tp_targets:value() or "")
+    local tp_item
+    if #tp_list == 0 then
+        tp_item = {
+            label = i18n.WHEEL_TP_EMPTY,
+            atlas = GetInvAtlas("telestaff.tex", "images/inventoryimages3.xml"),
+            normal = "telestaff.tex",
+            widget_scale = WHEEL_ICON_SCALE,
+            hit_radius = WHEEL_HIT_RADIUS,
+            execute = function()
+                SendModRPCToServer(GetModRPC("senhai", "TpToFriend"), "")
+            end,
+        }
+    elseif #tp_list == 1 then
+        local target = tp_list[1]
+        local icon_atlas, icon_tex, is_avatar = GetTeammateWheelIcon(target.prefab)
+        tp_item = {
+            label = string.format(i18n.WHEEL_TP_TO, target.name),
+            atlas = icon_atlas,
+            normal = icon_tex,
+            widget_scale = is_avatar and 0.44 or WHEEL_ICON_SCALE,
+            hit_radius = WHEEL_HIT_RADIUS,
+            postinit = is_avatar and NormalizeAvatarButton or nil,
+            execute = function()
+                SendModRPCToServer(GetModRPC("senhai", "TpToFriend"), target.userid)
+            end,
+        }
+    else
+        local sub_items = {}
+        for _, target in ipairs(tp_list) do
+            local uid = target.userid
+            local icon_atlas, icon_tex, is_avatar = GetTeammateWheelIcon(target.prefab)
+            table.insert(sub_items, {
+                label = string.format(i18n.WHEEL_TP_TO, target.name),
+                atlas = icon_atlas,
+                normal = icon_tex,
+                widget_scale = is_avatar and 0.44 or WHEEL_ICON_SCALE,
+                hit_radius = WHEEL_HIT_RADIUS,
+                postinit = is_avatar and NormalizeAvatarButton or nil,
+                execute = function()
+                    SendModRPCToServer(GetModRPC("senhai", "TpToFriend"), uid)
+                end,
+            })
+        end
+        local sub_r = WHEEL_RADIUS + math.max(0, #sub_items - 4) * 14
+        tp_item = {
+            label = string.format(i18n.WHEEL_TP_PICK, #tp_list),
+            atlas = GetInvAtlas("telestaff.tex", "images/inventoryimages3.xml"),
+            normal = "telestaff.tex",
+            widget_scale = WHEEL_ICON_SCALE,
+            hit_radius = WHEEL_HIT_RADIUS,
+            nestedwheel = {
+                name = "senhai_tp_targets",
+                items = sub_items,
+                r = sub_r,
+                f = sub_r + 12,
+            },
+        }
     end
 
     local items = {
@@ -881,16 +1068,7 @@ local function RefreshSpellWheelItems(inst)
                 SendModRPCToServer(GetModRPC("senhai", "SwitchSummon"))
             end,
         },
-        {
-            label = i18n.WHEEL_TP,
-            atlas = GetInvAtlas("telestaff.tex", "images/inventoryimages3.xml"),
-            normal = "telestaff.tex",
-            widget_scale = WHEEL_ICON_SCALE,
-            hit_radius = WHEEL_HIT_RADIUS,
-            execute = function()
-                SendModRPCToServer(GetModRPC("senhai", "TpToFriend"))
-            end,
-        },
+        tp_item,
     }
 
     inst.components.spellbook:SetItems(items)
@@ -979,11 +1157,13 @@ local function fn()
     inst._pick_on = net_bool(inst.GUID, "senhai._pick_on", "senhai_pickdirty")
     inst._hammer_on = net_bool(inst.GUID, "senhai._hammer_on", "senhai_hammerdirty")
     inst._summon_on = net_bool(inst.GUID, "senhai._summon_on", "senhai_summondirty")
+    inst._tp_targets = net_string(inst.GUID, "senhai._tp_targets", "senhai_tpdirty")
     inst._level:set(0)
     inst._exp_pct:set(0)
     inst._pick_on:set(true)
     inst._hammer_on:set(false)
     inst._summon_on:set(true)
+    inst._tp_targets:set("")
 
     -- 挂载饥荒原生 spellbook 转盘组件（主客机双端必需在 SetPristine 前挂载）
     inst:AddComponent("spellbook")
@@ -1009,6 +1189,7 @@ local function fn()
         inst:ListenForEvent("senhai_pickdirty", OnLocalToggleDirty)
         inst:ListenForEvent("senhai_hammerdirty", OnLocalToggleDirty)
         inst:ListenForEvent("senhai_summondirty", OnLocalToggleDirty)
+        inst:ListenForEvent("senhai_tpdirty", OnLocalToggleDirty)
         return inst
     end
 

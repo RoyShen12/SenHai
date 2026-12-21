@@ -53,6 +53,7 @@ local SENHAI_CONFIG = {
     enableKrampusSack = GetModConfigData("enableKrampusSack") ~= false,
     buffMarbleArmor = GetModConfigData("buffMarbleArmor") or "off",
     buffRuinsGear = GetModConfigData("buffRuinsGear") or "off",
+    buffWathgrithrHat = GetModConfigData("buffWathgrithrHat") or "off",
     buffStaffUses = GetModConfigData("buffStaffUses") or 0,
     buffWickerSanity = GetModConfigData("buffWickerSanity") or 0,
     buffStarfishTrap = GetModConfigData("buffStarfishTrap") or "off",
@@ -131,14 +132,14 @@ AddComponentAction("USEITEM", "inventoryitem", function(inst, doer, target, acti
     end
 end)
 
--- ======================== 1. 坎普斯背包扩展 (30格 · 独立配置) ========================
+-- ======================== 1. 坎普斯背包扩展 (30格 · 兼容融合2×15双排与分离3×10布局) ========================
 if SENHAI_CONFIG.enableKrampusSack then
     local containers = require("containers")
     if containers ~= nil and containers.params ~= nil and containers.params.krampus_sack ~= nil then
         local slotpos = {}
-        local height_base = 240
-        local pos_base = -162
-        local unit_size = 75
+        local height_base = 216
+        local pos_base = -156
+        local unit_size = 72
         for y = -2, 7 do
             table.insert(slotpos, Vector3(pos_base - unit_size, -unit_size * y + height_base, 0))
             table.insert(slotpos, Vector3(pos_base, -unit_size * y + height_base, 0))
@@ -147,7 +148,7 @@ if SENHAI_CONFIG.enableKrampusSack then
         containers.params.krampus_sack = {
             widget = {
                 slotpos = slotpos,
-                pos = Vector3(-5, -120, 0),
+                pos = Vector3(-5, -60, 0),
             },
             issidewidget = true,
             type = "pack",
@@ -155,6 +156,109 @@ if SENHAI_CONFIG.enableKrampusSack then
         }
         containers.MAXITEMSLOTS = math.max(containers.MAXITEMSLOTS, #slotpos)
     end
+
+    -- 融合背包模式（Integrated Backpack）双排 2×15 紧凑对齐适配：
+    -- 在客户端首次构建 InventoryBar 时打一次性类级钩子（独立服不执行客户端 widget，
+    -- 且避免实例方法遮蔽六格装备栏等修改 Inv.Rebuild 的 Mod）；
+    -- 并通过 0 帧二次确认保留其他 Mod 对背景横向宽度 sx 的动态拉宽。
+    AddClassPostConstruct("widgets/inventorybar", function()
+        local InventoryBar = require("widgets/inventorybar")
+        if InventoryBar == nil or InventoryBar._senhai_krampus_hooked then
+            return
+        end
+        InventoryBar._senhai_krampus_hooked = true
+        local old_inv_rebuild = InventoryBar.Rebuild
+        InventoryBar.Rebuild = function(self, ...)
+            old_inv_rebuild(self, ...)
+
+            if self._senhai_bg_task ~= nil then
+                self._senhai_bg_task:Cancel()
+                self._senhai_bg_task = nil
+            end
+
+            local mode = TheNet ~= nil and TheNet:GetServerGameMode() or ""
+            if mode == "quagmire" or mode == "lavaarena" then
+                return
+            end
+
+            if not self.integrated_backpack
+                or self.backpack == nil
+                or not self.backpack:IsValid()
+                or self.backpack.prefab ~= "krampus_sack"
+            then
+                return
+            end
+
+            local num = self.backpackinv ~= nil and #self.backpackinv or 0
+            local inv_cols = self.inv ~= nil and #self.inv or 0
+            if num <= inv_cols or inv_cols <= 0 then
+                return
+            end
+
+            local W = 68
+            local YSEP = 8
+            local row_step = W + YSEP
+            local cols = math.min(inv_cols, 15)
+            local num_rows = math.ceil(num / cols)
+            local extra_rows = math.max(0, num_rows - 1)
+
+            for k = 1, num do
+                local slot = self.backpackinv[k]
+                if slot ~= nil then
+                    local row_idx = math.floor((k - 1) / cols)
+                    local col_idx = ((k - 1) % cols) + 1
+                    local ref_slot = self.inv[col_idx]
+                    local sx_pos = ref_slot ~= nil and ref_slot:GetPosition().x or 0
+                    slot:SetPosition(sx_pos, -row_idx * row_step, 0)
+                    slot.top_align_tip = W * (1.5 + row_idx) + YSEP * (2 + row_idx)
+                end
+            end
+
+            local shift_y = extra_rows * row_step
+            if self.toprow ~= nil then
+                self.toprow:SetPosition(0, 0.5 * row_step + shift_y)
+            end
+            if self.bottomrow ~= nil then
+                self.bottomrow:SetPosition(0, -0.5 * row_step + shift_y)
+            end
+            if self.integrated_arrow ~= nil then
+                local ax = self.integrated_arrow:GetPosition().x
+                self.integrated_arrow:SetPosition(ax, 8 - 0.5 * shift_y)
+            end
+            if self.hudcompass ~= nil then
+                local cx = self.hudcompass:GetPosition().x
+                self.hudcompass:SetPosition(cx, 80 + shift_y, 0)
+            end
+            if self.hand_inv ~= nil then
+                local hx = self.hand_inv:GetPosition().x
+                self.hand_inv:SetPosition(hx, 80 + shift_y, 0)
+            end
+
+            local target_bg_y = -24 + 0.45 * shift_y
+            local target_bg_sy = 1 + 0.34 * extra_rows
+            local function ApplyBgScale()
+                if self.bg ~= nil and self.bg.inst ~= nil and self.bg.inst:IsValid() then
+                    local sx, _, sz = self.bg:GetScale()
+                    self.bg:SetPosition(0, target_bg_y)
+                    self.bg:SetScale(sx, target_bg_sy, sz)
+                end
+            end
+
+            ApplyBgScale()
+            if self.inst ~= nil then
+                self._senhai_bg_task = self.inst:DoTaskInTime(0, function()
+                    self._senhai_bg_task = nil
+                    if self.integrated_backpack
+                        and self.backpack ~= nil
+                        and self.backpack:IsValid()
+                        and self.backpack.prefab == "krampus_sack"
+                    then
+                        ApplyBgScale()
+                    end
+                end)
+            end
+        end
+    end)
 end
 
 -- ======================== 2. 原版物品与角色独立增强（每项均可单独调档） ========================
@@ -184,6 +288,58 @@ if SENHAI_CONFIG.buffRuinsGear == "mid" or SENHAI_CONFIG.buffRuinsGear == "legac
         if GLOBAL.TheWorld ~= nil and GLOBAL.TheWorld.ismastersim and inst.components.equippable ~= nil then
             inst.components.equippable.walkspeedmult = 1.05
         end
+    end)
+end
+
+-- 2.2.5 女武神头盔增强（同时适配战斗头盔 wathgrithrhat 与统帅头盔 wathgrithr_improvedhat）
+if SENHAI_CONFIG.buffWathgrithrHat == "mid" or SENHAI_CONFIG.buffWathgrithrHat == "op" then
+    local is_op = (SENHAI_CONFIG.buffWathgrithrHat == "op")
+    local dur_mult = is_op and 15 or 3
+    TUNING.ARMOR_WATHGRITHRHAT = (TUNING.ARMOR_WATHGRITHRHAT or (150 * 5 * 0.7)) * dur_mult
+    TUNING.ARMOR_WATHGRITHRHAT_ABSORPTION = is_op and 0.92 or 0.85
+    TUNING.ARMOR_WATHGRITHR_IMPROVEDHAT = (TUNING.ARMOR_WATHGRITHR_IMPROVEDHAT or (150 * 6.5 * 0.7)) * dur_mult
+    TUNING.ARMOR_WATHGRITHR_IMPROVEDHAT_ABSORPTION = is_op and 0.95 or 0.88
+
+    local function BuffWigfridHelm(inst, is_improved)
+        if GLOBAL.TheWorld == nil or not GLOBAL.TheWorld.ismastersim then
+            return
+        end
+        if inst.components.equippable ~= nil then
+            inst.components.equippable.walkspeedmult = is_op and 1.15 or 1.05
+            if is_op then
+                inst.components.equippable.dapperness = is_improved and TUNING.DAPPERNESS_LARGE or TUNING.DAPPERNESS_MED
+                inst.components.equippable.insulated = true
+            else
+                inst.components.equippable.dapperness = TUNING.DAPPERNESS_TINY
+            end
+        end
+        if inst.components.waterproofer ~= nil then
+            if is_op then
+                inst.components.waterproofer:SetEffectiveness(TUNING.WATERPROOFNESS_ABSOLUTE)
+            else
+                inst.components.waterproofer:SetEffectiveness(is_improved and TUNING.WATERPROOFNESS_MED or TUNING.WATERPROOFNESS_SMALLMED)
+            end
+        end
+        if is_improved and is_op and inst.components.insulator ~= nil then
+            inst.components.insulator:SetInsulation(TUNING.INSULATION_MED)
+        end
+        if inst.components.planardefense == nil then
+            inst:AddComponent("planardefense")
+        end
+        local planar_bonus
+        if is_op then
+            planar_bonus = is_improved and 25 or 15
+        else
+            planar_bonus = is_improved and 10 or 5
+        end
+        inst.components.planardefense:AddBonus(inst, planar_bonus, "senhai_wathgrithr_buff")
+    end
+
+    AddPrefabPostInit("wathgrithrhat", function(inst)
+        BuffWigfridHelm(inst, false)
+    end)
+    AddPrefabPostInit("wathgrithr_improvedhat", function(inst)
+        BuffWigfridHelm(inst, true)
     end)
 end
 
@@ -596,8 +752,33 @@ for boss_prefab, boss_info in pairs(BeanData.BOSS_LIST) do
     end)
 end
 
--- 传送至另一名手持猪猪杖的队友
-AddModRPCHandler("senhai", "TpToFriend", function(player)
+local function HasSenHai(player)
+    if player == nil or not player:IsValid() then
+        return false
+    end
+    if player.components == nil or player.components.inventory == nil then
+        return false
+    end
+    if player:HasTag("playerghost") or (player.components.health ~= nil and player.components.health:IsDead()) then
+        return false
+    end
+    local inv = player.components.inventory
+    local hand = inv:GetEquippedItem(EQUIPSLOTS.HANDS)
+    if hand ~= nil and hand:IsValid() and hand.prefab == "senhai" then
+        return true
+    end
+    local active = inv:GetActiveItem()
+    if active ~= nil and active:IsValid() and active.prefab == "senhai" then
+        return true
+    end
+    local found = inv:FindItem(function(it)
+        return it ~= nil and it:IsValid() and it.prefab == "senhai"
+    end)
+    return found ~= nil
+end
+
+-- 传送至指定（或轮询）的另一名随身携带猪猪杖的队友
+AddModRPCHandler("senhai", "TpToFriend", function(player, target_userid)
     local staff = GetHeldSenHai(player)
     if staff == nil then
         return
@@ -609,16 +790,47 @@ AddModRPCHandler("senhai", "TpToFriend", function(player)
     end
 
     local targets = {}
+    local target = nil
+    local has_requested = type(target_userid) == "string" and target_userid ~= ""
     local all_players = GLOBAL.AllPlayers or {}
     for _, other in ipairs(all_players) do
-        if other ~= player and GetHeldSenHai(other) ~= nil then
+        if other ~= player and HasSenHai(other) then
             table.insert(targets, other)
+            if has_requested and other.userid == target_userid then
+                target = other
+            end
         end
+    end
+
+    if has_requested and target == nil then
+        Helper.SafeSay(player, #targets == 0 and txt.TP_NO_TARGET or txt.TP_TARGET_GONE)
+        return
     end
 
     if #targets == 0 then
         Helper.SafeSay(player, txt.TP_NO_TARGET)
         return
+    end
+
+    if target == nil then
+        table.sort(targets, function(a, b)
+            return (a.userid or "") < (b.userid or "")
+        end)
+        if #targets == 1 then
+            target = targets[1]
+        else
+            -- 未指定目标时按顺序轮询切换到下一名队友，避免总是只传同一人
+            local next_idx = 1
+            if player._senhai_last_tp_uid ~= nil then
+                for i, cand in ipairs(targets) do
+                    if cand.userid == player._senhai_last_tp_uid then
+                        next_idx = (i % #targets) + 1
+                        break
+                    end
+                end
+            end
+            target = targets[next_idx]
+        end
     end
 
     local has_hunger = player.components.hunger == nil or player.components.hunger.current >= 30
@@ -628,10 +840,10 @@ AddModRPCHandler("senhai", "TpToFriend", function(player)
         return
     end
 
-    local target = targets[math.random(#targets)]
     local tx, ty, tz = target.Transform:GetWorldPosition()
     local world = GLOBAL.TheWorld
     if world ~= nil and world.Map ~= nil and not world.Map:IsPassableAtPoint(tx, ty, tz) and target:GetCurrentPlatform() == nil then
+        Helper.SafeSay(player, txt.TP_UNSAFE_POS)
         return
     end
 
@@ -641,6 +853,35 @@ AddModRPCHandler("senhai", "TpToFriend", function(player)
     if player.components.sanity ~= nil then
         player.components.sanity:DoDelta(-30)
     end
-    Helper.SafeSay(player, txt.TP_SUCCESS)
-    player.Transform:SetPosition(tx, ty, tz)
+
+    player._senhai_last_tp_uid = target.userid
+
+    local fx_from = GLOBAL.SpawnPrefab("sand_puff")
+    if fx_from ~= nil then
+        fx_from.Transform:SetPosition(player.Transform:GetWorldPosition())
+    end
+
+    if player.Physics ~= nil then
+        player.Physics:Teleport(tx, 0, tz)
+    else
+        player.Transform:SetPosition(tx, ty, tz)
+    end
+    if player.SnapCamera ~= nil then
+        player:SnapCamera()
+    end
+    if player.ScreenFade ~= nil then
+        player:ScreenFade(true, 0.4)
+    end
+
+    local fx_to = GLOBAL.SpawnPrefab("sand_puff")
+    if fx_to ~= nil then
+        fx_to.Transform:SetPosition(tx, 0, tz)
+    end
+
+    local target_name = (target.GetDisplayName ~= nil and target:GetDisplayName()) or target.name
+    if type(target_name) == "string" and target_name ~= "" then
+        Helper.SafeSay(player, string.format(txt.TP_SUCCESS_TO, target_name))
+    else
+        Helper.SafeSay(player, txt.TP_SUCCESS)
+    end
 end)
