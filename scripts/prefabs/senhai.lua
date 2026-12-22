@@ -2,6 +2,7 @@ local Constants = require("senhai-constants")
 local Numerical = require("numerical")
 local Helper = require("common-helper")
 local I18N = require("senhai_i18n")
+local GearCommon = require("senhai_gear_common")
 
 local assets = {
     Asset("ANIM", "anim/senhai.zip"),
@@ -765,6 +766,9 @@ local function OnAcceptItem(inst, giver, item, count)
     end
 
     RefreshWeaponStats(inst, leveled_up)
+    if leveled_up then
+        GearCommon.RefreshPlayerSetBonus(giver)
+    end
 
     -- 汇总成一条清晰的整组播报（彻底解决评论区"堆叠只显示1个经验"的困惑！）
     local i18n = I18N.Get()
@@ -815,6 +819,7 @@ local function OnEquip(inst, owner)
     inst:ListenForEvent("attacked", inst._on_owner_attacked, owner)
 
     StartPeriodicTasks(inst, owner)
+    GearCommon.RefreshPlayerSetBonus(owner)
 
     -- 延迟 0.3s 召出猪猪灵伙伴，确保装备状态与位置完全就绪
     inst:DoTaskInTime(0.3, function()
@@ -833,6 +838,7 @@ local function OnUnequip(inst, owner)
     end
     KillPeriodicTasks(inst)
     DespawnBuddies(inst, false)
+    GearCommon.RefreshPlayerSetBonus(owner)
 end
 
 local function OnRemoveEntity(inst)

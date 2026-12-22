@@ -17,11 +17,34 @@ PrefabFiles = {
     "moonspider_spike_senhai",
     "senhai_buddy",
     "senhai_magic_beans",
+    "senhai_hat",
+    "senhai_shirt",
+    "senhai_backpack",
+    "senhai_gear_skins",
+    "senhai_coin",
+    "senhai_gacha_egg",
+    "senhai_gacha_machine",
 }
 
 Assets = {
     Asset("ATLAS", "images/inventoryimages/senhai.xml"),
     Asset("IMAGE", "images/inventoryimages/senhai.tex"),
+    Asset("ATLAS", "images/inventoryimages/senhai_hat.xml"),
+    Asset("IMAGE", "images/inventoryimages/senhai_hat.tex"),
+    Asset("ATLAS", "images/inventoryimages/senhai_hat_forest.xml"),
+    Asset("IMAGE", "images/inventoryimages/senhai_hat_forest.tex"),
+    Asset("ATLAS", "images/inventoryimages/senhai_hat_boss.xml"),
+    Asset("IMAGE", "images/inventoryimages/senhai_hat_boss.tex"),
+    Asset("ATLAS", "images/inventoryimages/senhai_shirt.xml"),
+    Asset("IMAGE", "images/inventoryimages/senhai_shirt.tex"),
+    Asset("ATLAS", "images/inventoryimages/senhai_shirt_forest.xml"),
+    Asset("IMAGE", "images/inventoryimages/senhai_shirt_forest.tex"),
+    Asset("ATLAS", "images/inventoryimages/senhai_shirt_boss.xml"),
+    Asset("IMAGE", "images/inventoryimages/senhai_shirt_boss.tex"),
+    Asset("ATLAS", "images/inventoryimages/senhai_backpack.xml"),
+    Asset("IMAGE", "images/inventoryimages/senhai_backpack.tex"),
+    Asset("ATLAS", "images/senhai_backpack_ui.xml"),
+    Asset("IMAGE", "images/senhai_backpack_ui.tex"),
     Asset("ATLAS", "images/inventoryimages/senhai_bean_red.xml"),
     Asset("IMAGE", "images/inventoryimages/senhai_bean_red.tex"),
     Asset("ATLAS", "images/inventoryimages/senhai_bean_orange.xml"),
@@ -36,6 +59,20 @@ Assets = {
     Asset("IMAGE", "images/inventoryimages/senhai_bean_purple.tex"),
     Asset("ATLAS", "images/inventoryimages/senhai_bean_pink.xml"),
     Asset("IMAGE", "images/inventoryimages/senhai_bean_pink.tex"),
+    Asset("ATLAS", "images/inventoryimages/senhai_coin.xml"),
+    Asset("IMAGE", "images/inventoryimages/senhai_coin.tex"),
+    Asset("ATLAS", "images/inventoryimages/senhai_gacha_egg_1.xml"),
+    Asset("IMAGE", "images/inventoryimages/senhai_gacha_egg_1.tex"),
+    Asset("ATLAS", "images/inventoryimages/senhai_gacha_egg_2.xml"),
+    Asset("IMAGE", "images/inventoryimages/senhai_gacha_egg_2.tex"),
+    Asset("ATLAS", "images/inventoryimages/senhai_gacha_egg_3.xml"),
+    Asset("IMAGE", "images/inventoryimages/senhai_gacha_egg_3.tex"),
+    Asset("ATLAS", "images/inventoryimages/senhai_gacha_egg_4.xml"),
+    Asset("IMAGE", "images/inventoryimages/senhai_gacha_egg_4.tex"),
+    Asset("ATLAS", "images/inventoryimages/senhai_gacha_machine.xml"),
+    Asset("IMAGE", "images/inventoryimages/senhai_gacha_machine.tex"),
+    Asset("SOUNDPACKAGE", "sound/senhai_gacha.fev"),
+    Asset("SOUND", "sound/senhai_gacha.fsb"),
 }
 
 -- 统一配置入口（主客机共享只读）
@@ -50,6 +87,8 @@ local SENHAI_CONFIG = {
     beanPower = GetModConfigData("beanPower") or "classic",
     bossScaleMaxTier = GetModConfigData("bossScaleMaxTier"),
     bossScaleStrength = GetModConfigData("bossScaleStrength") or "standard",
+    coinDropRate = GetModConfigData("coinDropRate"),
+    pigBackpackPreserver = GetModConfigData("pigBackpackPreserver"),
     enableKrampusSack = GetModConfigData("enableKrampusSack") ~= false,
     buffMarbleArmor = GetModConfigData("buffMarbleArmor") or "off",
     buffRuinsGear = GetModConfigData("buffRuinsGear") or "off",
@@ -66,17 +105,52 @@ end
 if SENHAI_CONFIG.bossScaleMaxTier == nil then
     SENHAI_CONFIG.bossScaleMaxTier = 10
 end
+if SENHAI_CONFIG.coinDropRate == nil then
+    SENHAI_CONFIG.coinDropRate = 1.0
+end
+if SENHAI_CONFIG.pigBackpackPreserver == nil then
+    SENHAI_CONFIG.pigBackpackPreserver = 0.5
+end
 TUNING.SENHAI_CONFIG = SENHAI_CONFIG
 
 local I18N = require("senhai_i18n")
 local Helper = require("common-helper")
 local BeanData = require("senhai_magic_beans_data")
+local CoinDrops = require("senhai_coin_drops")
+local GearSkins = require("senhai_gear_skins")
 local lang = I18N.Get()
 local is_zh = I18N.IsChinese()
 
 STRINGS.NAMES.SENHAI = lang.STAFF_NAME
 STRINGS.RECIPE_DESC.SENHAI = lang.RECIPE_DESC
 STRINGS.CHARACTERS.GENERIC.DESCRIBE.SENHAI = lang.DESCRIBE_DEFAULT
+
+STRINGS.NAMES.SENHAI_HAT = lang.HAT_NAME
+STRINGS.RECIPE_DESC.SENHAI_HAT = lang.HAT_RECIPE_DESC
+STRINGS.CHARACTERS.GENERIC.DESCRIBE.SENHAI_HAT = lang.HAT_DESC
+
+STRINGS.NAMES.SENHAI_SHIRT = lang.SHIRT_NAME
+STRINGS.RECIPE_DESC.SENHAI_SHIRT = lang.SHIRT_RECIPE_DESC
+STRINGS.CHARACTERS.GENERIC.DESCRIBE.SENHAI_SHIRT = lang.SHIRT_DESC
+
+STRINGS.NAMES.SENHAI_BACKPACK = lang.BACKPACK_NAME
+STRINGS.RECIPE_DESC.SENHAI_BACKPACK = lang.BACKPACK_RECIPE_DESC
+STRINGS.CHARACTERS.GENERIC.DESCRIBE.SENHAI_BACKPACK = lang.BACKPACK_DESC
+
+STRINGS.NAMES.SENHAI_COIN = lang.COIN_NAME
+STRINGS.CHARACTERS.GENERIC.DESCRIBE.SENHAI_COIN = lang.COIN_DESC
+
+STRINGS.NAMES.SENHAI_GACHA_EGG = lang.EGG_DEFAULT_NAME
+STRINGS.CHARACTERS.GENERIC.DESCRIBE.SENHAI_GACHA_EGG = lang.EGG_DESC
+
+STRINGS.NAMES.SENHAI_GACHA_MACHINE = lang.GACHA_NAME
+STRINGS.RECIPE_DESC.SENHAI_GACHA_MACHINE = lang.GACHA_RECIPE_DESC
+STRINGS.CHARACTERS.GENERIC.DESCRIBE.SENHAI_GACHA_MACHINE = lang.GACHA_DESC
+STRINGS.ACTIONS.ACTIVATE.SENHAI_GACHA_SPIN = lang.GACHA_VERB_SPIN
+STRINGS.ACTIONS.ACTIVATE.SENHAI_GACHA_TAKE = lang.GACHA_VERB_TAKE
+
+-- 注册猪猪头套与猪猪 T 恤的 3 款原生免费皮肤（暖冬默认 / 森系发芽 / 墨镜大佬）
+GearSkins.Install(env)
 
 -- 注册 9 只自制猪猪灵名称，便于鼠标悬停与检查
 for kind, display_name in pairs(lang.BUDDY_NAMES) do
@@ -99,6 +173,19 @@ end
 local SENHAI_ATLAS = resolvefilepath("images/inventoryimages/senhai.xml")
 RegisterInventoryItemAtlas(SENHAI_ATLAS, "senhai.tex")
 
+local GEAR_ICONS = {
+    "senhai_hat", "senhai_hat_forest", "senhai_hat_boss",
+    "senhai_shirt", "senhai_shirt_forest", "senhai_shirt_boss",
+    "senhai_backpack", "senhai_coin", "senhai_gacha_machine",
+    "senhai_gacha_egg_1", "senhai_gacha_egg_2", "senhai_gacha_egg_3", "senhai_gacha_egg_4",
+}
+for _, icon_name in ipairs(GEAR_ICONS) do
+    RegisterInventoryItemAtlas(
+        resolvefilepath("images/inventoryimages/" .. icon_name .. ".xml"),
+        icon_name .. ".tex"
+    )
+end
+
 AddRecipe2(
     "senhai",
     {
@@ -114,13 +201,81 @@ AddRecipe2(
     { "WEAPONS", "MODS" }
 )
 
--- 解除原版 componentactions.lua 对 alltrader 的 "if not right" 右键限制：
--- 让针刺、草、木头、裂隙材料等一切非 tradable 物品都能直接右键喂给猪猪杖（仅排除世界唯一物与自身）
+AddRecipe2(
+    "senhai_hat",
+    {
+        Ingredient("pigskin", 2),
+        Ingredient("silk", 2),
+        Ingredient("goldnugget", 1),
+    },
+    TECH.NONE,
+    {
+        atlas = resolvefilepath("images/inventoryimages/senhai_hat.xml"),
+        image = "senhai_hat.tex",
+    },
+    { "ARMOUR", "CLOTHING", "MODS" }
+)
+
+AddRecipe2(
+    "senhai_shirt",
+    {
+        Ingredient("pigskin", 2),
+        Ingredient("silk", 4),
+        Ingredient("goldnugget", 1),
+    },
+    TECH.NONE,
+    {
+        atlas = resolvefilepath("images/inventoryimages/senhai_shirt.xml"),
+        image = "senhai_shirt.tex",
+    },
+    { "ARMOUR", "CLOTHING", "MODS" }
+)
+
+AddRecipe2(
+    "senhai_backpack",
+    {
+        Ingredient("pigskin", 2),
+        Ingredient("silk", 4),
+        Ingredient("rope", 4),
+        Ingredient("goldnugget", 2),
+    },
+    TECH.SCIENCE_ONE,
+    {
+        atlas = resolvefilepath("images/inventoryimages/senhai_backpack.xml"),
+        image = "senhai_backpack.tex",
+    },
+    { "CONTAINERS", "CLOTHING", "MODS" }
+)
+
+AddRecipe2(
+    "senhai_gacha_machine",
+    {
+        Ingredient("boards", 4),
+        Ingredient("goldnugget", 4),
+        Ingredient("pigskin", 2),
+        Ingredient("gears", 1),
+    },
+    TECH.SCIENCE_ONE,
+    {
+        placer = "senhai_gacha_machine_placer",
+        min_spacing = 2.0,
+        atlas = resolvefilepath("images/inventoryimages/senhai_gacha_machine.xml"),
+        image = "senhai_gacha_machine.tex",
+    },
+    { "PROTOTYPERS", "MODS" }
+)
+
+-- 统一合并本模组全部 USEITEM + inventoryitem 组件动作（DST 同一模组重复注册同类型+同组件会直接覆盖前者！）：
+-- 1. 允许一切非 tradable 物品（含战斗圆盾、黄金鹤嘴锄等）直接右键喂给猪猪杖、猪猪头套与猪猪 T 恤；
+-- 2. 允许手持实体猪猪币对摇奖机左键单抽（GIVE）或右键十连抽（SENHAI_GACHA_ROLL10）。
 AddComponentAction("USEITEM", "inventoryitem", function(inst, doer, target, actions, right)
-    if target ~= nil
-        and target ~= inst
-        and target:HasTag("senhai_staff")
+    if inst == nil or target == nil or target == inst then
+        return
+    end
+    if (target:HasTag("senhai_staff") or target:HasTag("senhai_gear"))
         and not inst:HasTag("senhai_staff")
+        and not inst:HasTag("senhai_gear")
+        and not inst:HasTag("senhai_backpack")
         and not inst:HasTag("irreplaceable")
     then
         for i = 1, #actions do
@@ -129,135 +284,332 @@ AddComponentAction("USEITEM", "inventoryitem", function(inst, doer, target, acti
             end
         end
         table.insert(actions, ACTIONS.GIVE)
+        return
+    end
+
+    if inst:HasTag("senhai_coin")
+        and target:HasTag("senhai_gacha_machine")
+        and target:HasTag("senhai_gacha_idle")
+    then
+        if right then
+            table.insert(actions, ACTIONS.SENHAI_GACHA_ROLL10)
+        elseif target:HasTag("trader") then
+            for i = 1, #actions do
+                if actions[i] == ACTIONS.GIVE then
+                    return
+                end
+            end
+            table.insert(actions, ACTIONS.GIVE)
+        end
     end
 end)
 
--- ======================== 1. 坎普斯背包扩展 (30格 · 兼容融合2×15双排与分离3×10布局) ========================
-if SENHAI_CONFIG.enableKrampusSack then
+-- ======================== 1. 24 格奇魔猪背包系统（3×8 可拖动暖冬竖匣 + 融合模式齐司礼同款单排自适应对齐） ========================
+do
     local containers = require("containers")
-    if containers ~= nil and containers.params ~= nil and containers.params.krampus_sack ~= nil then
-        local slotpos = {}
-        local height_base = 216
-        local pos_base = -156
-        local unit_size = 72
-        for y = -2, 7 do
-            table.insert(slotpos, Vector3(pos_base - unit_size, -unit_size * y + height_base, 0))
-            table.insert(slotpos, Vector3(pos_base, -unit_size * y + height_base, 0))
-            table.insert(slotpos, Vector3(pos_base + unit_size, -unit_size * y + height_base, 0))
+    local ImageWidget = require("widgets/image")
+    local BP_STEP = 71
+    local BP_DEFAULT_POS = Vector3(-165, -45, 0)
+    local BP_UI_SCALE = 0.8745
+    local BP_WIDGET_SCALE_MULT = 0.94
+
+    local function IsSenhai24Pack(bp)
+        if bp == nil or not bp:IsValid() then
+            return false
         end
-        containers.params.krampus_sack = {
-            widget = {
-                slotpos = slotpos,
-                pos = Vector3(-5, -60, 0),
-            },
-            issidewidget = true,
-            type = "pack",
-            openlimit = 1,
-        }
-        containers.MAXITEMSLOTS = math.max(containers.MAXITEMSLOTS, #slotpos)
+        if bp.prefab == "senhai_backpack" then
+            return true
+        end
+        if SENHAI_CONFIG.enableKrampusSack and bp.prefab == "krampus_sack" then
+            return true
+        end
+        return false
     end
 
-    -- 融合背包模式（Integrated Backpack）双排 2×15 紧凑对齐适配：
-    -- 在客户端首次构建 InventoryBar 时打一次性类级钩子（独立服不执行客户端 widget，
-    -- 且避免实例方法遮蔽六格装备栏等修改 Inv.Rebuild 的 Mod）；
-    -- 并通过 0 帧二次确认保留其他 Mod 对背景横向宽度 sx 的动态拉宽。
-    AddClassPostConstruct("widgets/inventorybar", function()
-        local InventoryBar = require("widgets/inventorybar")
-        if InventoryBar == nil or InventoryBar._senhai_krampus_hooked then
+    if containers ~= nil and containers.params ~= nil then
+        local function Build24SlotWidget()
+            -- 侧边分离模式：3 列 × 8 行 = 24 格修长暖冬奇魔猪竖匣，支持左键拖框移位、永久记住位置、右键边框一键复位
+            local slotpos = {}
+            for row = 0, 7 do
+                local y = (3.5 - row) * BP_STEP
+                for col = 0, 2 do
+                    table.insert(slotpos, Vector3((col - 1) * BP_STEP, y, 0))
+                end
+            end
+            return {
+                widget = {
+                    slotpos = slotpos,
+                    bgatlas = "images/senhai_backpack_ui.xml",
+                    bgimage = "senhai_backpack_ui.tex",
+                    pos = Vector3(BP_DEFAULT_POS.x, BP_DEFAULT_POS.y, 0),
+                    side_align_tip = 180,
+                },
+                issidewidget = true,
+                type = "pack",
+                openlimit = 1,
+            }
+        end
+
+        -- 1.1 独立可制作的 24 格「猪猪背包」容器注册
+        containers.params.senhai_backpack = Build24SlotWidget()
+        containers.MAXITEMSLOTS = math.max(containers.MAXITEMSLOTS, 24)
+
+        -- 1.2 保留原「坎普斯背包扩展（24 格）」独立开关
+        if SENHAI_CONFIG.enableKrampusSack and containers.params.krampus_sack ~= nil then
+            containers.params.krampus_sack = Build24SlotWidget()
+        end
+    end
+
+    local function StopSenhaiContainerDrag(widget, save_if_moved)
+        if widget == nil then
             return
         end
-        InventoryBar._senhai_krampus_hooked = true
-        local old_inv_rebuild = InventoryBar.Rebuild
-        InventoryBar.Rebuild = function(self, ...)
-            old_inv_rebuild(self, ...)
-
-            if self._senhai_bg_task ~= nil then
-                self._senhai_bg_task:Cancel()
-                self._senhai_bg_task = nil
-            end
-
-            local mode = TheNet ~= nil and TheNet:GetServerGameMode() or ""
-            if mode == "quagmire" or mode == "lavaarena" then
-                return
-            end
-
-            if not self.integrated_backpack
-                or self.backpack == nil
-                or not self.backpack:IsValid()
-                or self.backpack.prefab ~= "krampus_sack"
-            then
-                return
-            end
-
-            local num = self.backpackinv ~= nil and #self.backpackinv or 0
-            local inv_cols = self.inv ~= nil and #self.inv or 0
-            if num <= inv_cols or inv_cols <= 0 then
-                return
-            end
-
-            local W = 68
-            local YSEP = 8
-            local row_step = W + YSEP
-            local cols = math.min(inv_cols, 15)
-            local num_rows = math.ceil(num / cols)
-            local extra_rows = math.max(0, num_rows - 1)
-
-            for k = 1, num do
-                local slot = self.backpackinv[k]
-                if slot ~= nil then
-                    local row_idx = math.floor((k - 1) / cols)
-                    local col_idx = ((k - 1) % cols) + 1
-                    local ref_slot = self.inv[col_idx]
-                    local sx_pos = ref_slot ~= nil and ref_slot:GetPosition().x or 0
-                    slot:SetPosition(sx_pos, -row_idx * row_step, 0)
-                    slot.top_align_tip = W * (1.5 + row_idx) + YSEP * (2 + row_idx)
-                end
-            end
-
-            local shift_y = extra_rows * row_step
-            if self.toprow ~= nil then
-                self.toprow:SetPosition(0, 0.5 * row_step + shift_y)
-            end
-            if self.bottomrow ~= nil then
-                self.bottomrow:SetPosition(0, -0.5 * row_step + shift_y)
-            end
-            if self.integrated_arrow ~= nil then
-                local ax = self.integrated_arrow:GetPosition().x
-                self.integrated_arrow:SetPosition(ax, 8 - 0.5 * shift_y)
-            end
-            if self.hudcompass ~= nil then
-                local cx = self.hudcompass:GetPosition().x
-                self.hudcompass:SetPosition(cx, 80 + shift_y, 0)
-            end
-            if self.hand_inv ~= nil then
-                local hx = self.hand_inv:GetPosition().x
-                self.hand_inv:SetPosition(hx, 80 + shift_y, 0)
-            end
-
-            local target_bg_y = -24 + 0.45 * shift_y
-            local target_bg_sy = 1 + 0.34 * extra_rows
-            local function ApplyBgScale()
-                if self.bg ~= nil and self.bg.inst ~= nil and self.bg.inst:IsValid() then
-                    local sx, _, sz = self.bg:GetScale()
-                    self.bg:SetPosition(0, target_bg_y)
-                    self.bg:SetScale(sx, target_bg_sy, sz)
-                end
-            end
-
-            ApplyBgScale()
-            if self.inst ~= nil then
-                self._senhai_bg_task = self.inst:DoTaskInTime(0, function()
-                    self._senhai_bg_task = nil
-                    if self.integrated_backpack
-                        and self.backpack ~= nil
-                        and self.backpack:IsValid()
-                        and self.backpack.prefab == "krampus_sack"
-                    then
-                        ApplyBgScale()
-                    end
-                end)
+        if widget._senhai_move_handler ~= nil then
+            widget._senhai_move_handler:Remove()
+            widget._senhai_move_handler = nil
+        end
+        if widget._senhai_up_handler ~= nil then
+            widget._senhai_up_handler:Remove()
+            widget._senhai_up_handler = nil
+        end
+        if widget._senhai_dragging then
+            widget._senhai_dragging = false
+            if save_if_moved and widget._senhai_drag_moved and widget._senhai_drag_key ~= nil then
+                local p = widget:GetPosition()
+                GLOBAL.TheSim:SetPersistentString(widget._senhai_drag_key, string.format("%.1f,%.1f", p.x, p.y), false)
             end
         end
+    end
+
+    local function AttachDraggableSenhaiContainer(widget, save_key, default_pos, hit_w, hit_h, hit_cy)
+        if widget == nil or widget.bgimage == nil then
+            return
+        end
+        widget._senhai_drag_key = save_key
+        widget._senhai_default_pos = default_pos
+
+        -- 禁用 1024×1024 底图点击（防止透明边距吞掉周围界面或地面点击），改用精确贴合可见木框的底层透明热区接管拖拽
+        widget.bgimage:SetClickable(false)
+        if widget.bganim ~= nil then
+            widget.bganim:SetClickable(false)
+        end
+        if widget._senhai_drag_hit == nil then
+            local hit = widget:AddChild(ImageWidget("images/global.xml", "square.tex"))
+            hit:SetTint(0, 0, 0, 0)
+            hit:SetClickable(true)
+            widget._senhai_drag_hit = hit
+        end
+        widget._senhai_drag_hit:SetSize(hit_w, hit_h)
+        widget._senhai_drag_hit:SetPosition(0, hit_cy or 0, 0)
+        widget._senhai_drag_hit:Show()
+        widget._senhai_drag_hit:MoveToBack()
+
+        local function ApplySavedPos()
+            GLOBAL.TheSim:GetPersistentString(save_key, function(ok, str)
+                if ok and str ~= nil and str ~= "" and widget.inst ~= nil and widget.inst:IsValid() then
+                    local sx, sy = str:match("^([%-%.%d]+),([%-%.%d]+)$")
+                    local x, y = GLOBAL.tonumber(sx), GLOBAL.tonumber(sy)
+                    if x ~= nil and y ~= nil then
+                        widget:CancelMoveTo()
+                        widget:SetPosition(x, y, 0)
+                    end
+                end
+            end)
+        end
+        ApplySavedPos()
+        widget.inst:DoTaskInTime(0, function()
+            if widget.inst ~= nil and widget.inst:IsValid() and widget.isopen and widget._senhai_drag_key == save_key then
+                ApplySavedPos()
+            end
+        end)
+
+        if not widget._senhai_drag_hooked then
+            widget._senhai_drag_hooked = true
+            local hit = widget._senhai_drag_hit
+            local orig_mb = hit.OnMouseButton
+            hit.OnMouseButton = function(b, button, down, x, y)
+                local key = widget._senhai_drag_key
+                if key == nil then
+                    return orig_mb ~= nil and orig_mb(b, button, down, x, y) or false
+                end
+                if button == GLOBAL.MOUSEBUTTON_LEFT then
+                    if down then
+                        StopSenhaiContainerDrag(widget, false)
+                        widget:MoveToFront()
+                        widget._senhai_dragging = true
+                        widget._senhai_drag_moved = false
+                        widget._senhai_drag_start_m = GLOBAL.TheInput:GetScreenPosition()
+                        widget._senhai_drag_start_p = widget:GetPosition()
+
+                        -- 实测当前父节点累计缩放，确保任意分辨率/HUD缩放下 1:1 精准跟手
+                        local p0 = widget:GetPosition()
+                        local w0 = widget:GetWorldPosition()
+                        widget:SetPosition(p0.x + 100, p0.y + 100, 0)
+                        local w1 = widget:GetWorldPosition()
+                        widget:SetPosition(p0.x, p0.y, 0)
+                        local sx, sy = (w1.x - w0.x) / 100, (w1.y - w0.y) / 100
+                        widget._senhai_sx = math.abs(sx) < 0.01 and 1 or sx
+                        widget._senhai_sy = math.abs(sy) < 0.01 and 1 or sy
+
+                        widget._senhai_move_handler = GLOBAL.TheInput:AddMoveHandler(function()
+                            if not widget._senhai_dragging or widget.inst == nil or not widget.inst:IsValid() then
+                                StopSenhaiContainerDrag(widget, false)
+                                return
+                            end
+                            local cur = GLOBAL.TheInput:GetScreenPosition()
+                            local dx = cur.x - widget._senhai_drag_start_m.x
+                            local dy = cur.y - widget._senhai_drag_start_m.y
+                            if not widget._senhai_drag_moved and (dx * dx + dy * dy) < 25 then
+                                return
+                            end
+                            widget._senhai_drag_moved = true
+                            widget:CancelMoveTo()
+                            widget:SetPosition(
+                                widget._senhai_drag_start_p.x + dx / widget._senhai_sx,
+                                widget._senhai_drag_start_p.y + dy / widget._senhai_sy,
+                                0
+                            )
+                        end)
+                        widget._senhai_up_handler = GLOBAL.TheInput:AddMouseButtonHandler(function(btn, is_down)
+                            if btn == GLOBAL.MOUSEBUTTON_LEFT and not is_down then
+                                StopSenhaiContainerDrag(widget, true)
+                            end
+                        end)
+                    end
+                    return true
+                elseif button == GLOBAL.MOUSEBUTTON_RIGHT and not down then
+                    StopSenhaiContainerDrag(widget, false)
+                    local def = widget._senhai_default_pos
+                    if def ~= nil then
+                        widget:CancelMoveTo()
+                        widget:SetPosition(def.x, def.y, 0)
+                        GLOBAL.TheSim:SetPersistentString(key, "", false)
+                        GLOBAL.TheFrontEnd:GetSound():PlaySound("dontstarve/HUD/click_move")
+                    end
+                    return true
+                end
+                return orig_mb ~= nil and orig_mb(b, button, down, x, y) or false
+            end
+        end
+    end
+
+    -- 侧边分离模式面板：纯等比渲染暖冬奇魔猪竖匣 + 整体缩至精致 0.75 倍 + 底层热区可拖动/记住位置/右键复位
+    AddClassPostConstruct("widgets/containerwidget", function(self)
+        local old_open = self.Open
+        self.Open = function(s, container, doer, ...)
+            local ret = old_open(s, container, doer, ...)
+            if s._senhai_orig_scale == nil then
+                local ox, oy, oz = s:GetLooseScale()
+                s._senhai_orig_scale = { ox or 0.6, oy or 0.6, oz or 0.6 }
+            end
+            if s.bgimage ~= nil then
+                StopSenhaiContainerDrag(s, false)
+                s._senhai_drag_key = nil
+                if s._senhai_drag_hit ~= nil then
+                    s._senhai_drag_hit:Hide()
+                end
+                if IsSenhai24Pack(container) then
+                    local os = s._senhai_orig_scale
+                    s:SetScale(os[1] * BP_WIDGET_SCALE_MULT, os[2] * BP_WIDGET_SCALE_MULT, os[3] * BP_WIDGET_SCALE_MULT)
+                    s.bgimage:SetScale(BP_UI_SCALE, BP_UI_SCALE, 1)
+                    AttachDraggableSenhaiContainer(
+                        s,
+                        "senhai_backpack_pos_v1",
+                        BP_DEFAULT_POS,
+                        329,
+                        817,
+                        21
+                    )
+                else
+                    local os = s._senhai_orig_scale
+                    s:SetScale(os[1], os[2], os[3])
+                    s.bgimage:SetScale(1, 1, 1)
+                    s.bgimage:SetClickable(true)
+                end
+            end
+            return ret
+        end
+        local old_close = self.Close
+        self.Close = function(s, ...)
+            StopSenhaiContainerDrag(s, false)
+            if s._senhai_drag_hit ~= nil then
+                s._senhai_drag_hit:Hide()
+            end
+            return old_close(s, ...)
+        end
+        local old_kill = self.Kill
+        self.Kill = function(s, ...)
+            StopSenhaiContainerDrag(s, false)
+            return old_kill(s, ...)
+        end
+    end)
+
+    -- 融合背包模式（Integrated Backpack）参考齐司礼成熟单排自适应对齐方案：
+    -- 完全不修改 self.bg / self.bgcover / toprow / bottomrow，无论原版 3 格或四/五/六格装备栏、
+    -- 无论背着还是卸下或切回不融合，均 100% 保持原版木框零异常，24 格严丝合缝铺满上排左右外边线！
+    local function AlignSenhaiBackpackRow(bar)
+        if bar == nil or not bar.integrated_backpack or not IsSenhai24Pack(bar.backpack)
+            or bar.backpackinv == nil or #bar.backpackinv == 0
+        then
+            return
+        end
+        local mode = TheNet ~= nil and TheNet:GetServerGameMode() or ""
+        if mode == "quagmire" or mode == "lavaarena" then
+            return
+        end
+        local xs = {}
+        if bar.inv ~= nil then
+            for k = 1, #bar.inv do
+                table.insert(xs, bar.inv[k]:GetPosition().x)
+            end
+        end
+        if bar.equip ~= nil then
+            for _, slot in pairs(bar.equip) do
+                table.insert(xs, slot:GetPosition().x)
+            end
+        end
+        if bar.inspectcontrol ~= nil then
+            table.insert(xs, bar.inspectcontrol:GetPosition().x)
+        end
+        if #xs < 2 then
+            return
+        end
+        table.sort(xs)
+        local x_min, x_max = xs[1], xs[#xs]
+        local n_bp = #bar.backpackinv
+        local SLOT_W = 68
+        local MIN_GAP = 5
+        local left_edge = x_min - SLOT_W * 0.5
+        local right_edge = x_max + SLOT_W * 0.5
+        local outer_w = right_edge - left_edge
+
+        local slot_scale = math.min(1.0, (outer_w - (n_bp - 1) * MIN_GAP) / (n_bp * SLOT_W))
+        slot_scale = math.max(0.72, slot_scale)
+        local eff_w = SLOT_W * slot_scale
+        local x_start = left_edge + eff_w * 0.5
+        local x_end = right_edge - eff_w * 0.5
+        local step = n_bp > 1 and ((x_end - x_start) / (n_bp - 1)) or 0
+
+        for k, slot in ipairs(bar.backpackinv) do
+            slot:SetPosition(x_start + (k - 1) * step, 0, 0)
+            slot.base_scale = slot_scale
+            slot.highlight_scale = slot_scale * 1.25
+            if slot.SetScale ~= nil then
+                slot:SetScale(slot_scale, slot_scale, 1)
+            end
+        end
+        if bar.integrated_arrow ~= nil then
+            bar.integrated_arrow:Hide()
+        end
+    end
+
+    AddClassPostConstruct("widgets/inventorybar", function(self)
+        local old_rebuild = self.Rebuild
+        self.Rebuild = function(s, ...)
+            old_rebuild(s, ...)
+            AlignSenhaiBackpackRow(s)
+        end
+        AlignSenhaiBackpackRow(self)
     end)
 end
 
@@ -517,6 +869,11 @@ AddPlayerPostInit(function(player)
     if player.components.senhai_bean_buffs == nil then
         player:AddComponent("senhai_bean_buffs")
     end
+    player:ListenForEvent("onhitother", function(_, data)
+        if data ~= nil and data.target ~= nil then
+            CoinDrops.MarkPlayerCombat(data.target)
+        end
+    end)
     player:ListenForEvent("dropitem", function(p, data)
         if data ~= nil and data.item ~= nil and data.item:IsValid() then
             -- 仅玩家存活状态下主动丢弃才标记，避免意外死亡爆装后无法自动拾回
@@ -670,8 +1027,13 @@ end
 
 -- ======================== 6. Boss 历战渐进成长（带上限）+ Boss 掉落七色魔豆 ========================
 AddPrefabPostInit("world", function(world)
-    if world.ismastersim and world.components.senhai_boss_scaling == nil then
-        world:AddComponent("senhai_boss_scaling")
+    if world.ismastersim then
+        if world.components.senhai_boss_scaling == nil then
+            world:AddComponent("senhai_boss_scaling")
+        end
+        world:ListenForEvent("entity_death", function(_, data)
+            CoinDrops.OnEntityDeath(data)
+        end)
     end
 end)
 
@@ -885,3 +1247,46 @@ AddModRPCHandler("senhai", "TpToFriend", function(player, target_userid)
         Helper.SafeSay(player, txt.TP_SUCCESS)
     end
 end)
+
+-- ======================== 7. 奇魔猪扭蛋右键拆开 + 摇奖机右键十连抽 ========================
+do
+    local OPEN_EGG = AddAction("SENHAI_OPEN_EGG", lang.EGG_OPEN_VERB, function(act)
+        local item = act.invobject
+        local doer = act.doer
+        if item ~= nil and item:IsValid() and item.OpenCapsule ~= nil then
+            return item:OpenCapsule(doer)
+        end
+        return false
+    end)
+    OPEN_EGG.priority = 3
+    OPEN_EGG.mount_valid = true
+
+    local ROLL10 = AddAction("SENHAI_GACHA_ROLL10", lang.GACHA_VERB_SPIN10, function(act)
+        local target = act.target
+        local doer = act.doer
+        if target ~= nil and target:IsValid() and target.TryStartRoll10 ~= nil then
+            return target:TryStartRoll10(doer)
+        end
+        return false
+    end)
+    ROLL10.priority = 3
+    ROLL10.distance = 2.5
+
+    AddComponentAction("INVENTORY", "inventoryitem", function(inst, doer, actions, right)
+        if inst ~= nil and inst:HasTag("senhai_gacha_egg") then
+            table.insert(actions, ACTIONS.SENHAI_OPEN_EGG)
+        end
+    end)
+
+    -- 空手右键待机中的摇奖机也可直接一键十连抽（10币）
+    AddComponentAction("SCENE", "activatable", function(inst, doer, actions, right)
+        if right and inst ~= nil and inst:HasTag("senhai_gacha_machine") and inst:HasTag("senhai_gacha_idle") then
+            table.insert(actions, ACTIONS.SENHAI_GACHA_ROLL10)
+        end
+    end)
+
+    AddStategraphActionHandler("wilson", GLOBAL.ActionHandler(ACTIONS.SENHAI_OPEN_EGG, "doshortaction"))
+    AddStategraphActionHandler("wilson_client", GLOBAL.ActionHandler(ACTIONS.SENHAI_OPEN_EGG, "doshortaction"))
+    AddStategraphActionHandler("wilson", GLOBAL.ActionHandler(ACTIONS.SENHAI_GACHA_ROLL10, "give"))
+    AddStategraphActionHandler("wilson_client", GLOBAL.ActionHandler(ACTIONS.SENHAI_GACHA_ROLL10, "give"))
+end

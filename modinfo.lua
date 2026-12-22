@@ -1,7 +1,8 @@
 local is_zh = (locale == "zh" or locale == "zhr")
 local is_uploader = (locale == nil)
+local is_local = (not is_uploader and folder_name == "zhuzhuzhang")
 
-name = is_zh and "猪猪杖" or "SenHai Pig Staff"
+name = is_zh and (is_local and "猪猪杖（本地）" or "猪猪杖") or (is_local and "SenHai Pig Staff (Local)" or "SenHai Pig Staff")
 
 local desc_zh = [[
 - 在武器栏制造（1火把 + 1长矛 + 1猪皮）
@@ -13,7 +14,9 @@ local desc_zh = [[
 - 空手右键已装备的武器打开转盘：切换锤铲 / 自动拾取 / 猪猪灵 / 队友传送
 - 击杀 Boss 掉落七色魔豆（1颗临时Buff，吃满3颗永久生效，聊天输 #bean 查进度）
 - Boss 每次被击杀下次刷新会更强，上限与幅度可调
-- 坎普斯背包（30格）、大理石甲、铥甲、女武神头盔、三法杖耐久等原版增强均可在设置里单独开关]]
+- 配套奇魔猪头套、T 恤（可喂食升级、3 款免费皮肤可切、穿戴套装联动）与 24 格可拖动可调保鲜猪猪背包
+- 营地建造「奇魔猪摇奖机」（科学机器解锁）：击杀怪物与 Boss 掉落「猪猪币」，左键单抽/右键十连抽，拾取扭蛋右键拆开直接入包（含全图鉴 650+ 道具与七色魔豆）
+- 坎普斯背包（24格）、大理石甲、铥甲、女武神头盔、三法杖耐久等原版增强均可在设置里单独开关]]
 
 local desc_en = [[
 - Craft in Weapons tab (1 Torch + 1 Spear + 1 Pig Skin)
@@ -22,13 +25,15 @@ local desc_en = [[
 - Periodic hunger-to-HP regen and co-op ally healing; constant light, speed boost, axe/pickaxe/oar
 - Auto-pickup (auto-harvest at Lv.20, ignores manually dropped items) & 9 piggy companions from Lv.10
 - Right-click equipped staff to open native wheel: Hammer/Shovel, Auto-Pickup, Companions, Teammate Teleport
+- Matching Kimoju Hood & T-Shirt (feed to level up, 3 free skins via crafting/Sweeper, set bonuses) + 24-slot draggable Piggy Backpack with configurable freshness
+- Build the Piggy Gacha Machine (Science Machine): mobs & bosses drop Piggy Coins; left-click x1 or right-click x10, then pick up & open capsules directly into inventory (650+ items & Magic Beans)
 - Bosses drop 7 Magic Beans (1 for temp buff, 3 for permanent; type #bean in chat) and grow stronger each defeat up to a configurable cap
 - Individual vanilla gear buffs (Krampus Sack, Marble/Thulecite/Wigfrid Helms, etc.) are configurable separately]]
 
 description = is_uploader and (desc_zh .. "\n\n---\n\n" .. desc_en) or (is_zh and desc_zh or desc_en)
 
 author = "吵吵机器人"
-version = "3.0.1"
+version = "3.1.0"
 forumthread = ""
 
 dst_compatible = true
@@ -191,14 +196,44 @@ configuration_options = {
         default = "standard",
     },
 
+    makeHeader("=== 奇魔猪摇奖机与猪猪币 ===", "=== Piggy Gacha & Coins ==="),
+    {
+        name = "coinDropRate",
+        label = is_zh and "打怪掉落猪猪币倍率" or "Piggy Coin Drop Rate",
+        hover = is_zh and "玩家或伙伴击杀怪物与 Boss 时掉落猪猪币的概率与数量倍率（小怪微概率、精英较高、Boss 保底多枚）" or "Drop rate & quantity multiplier for Piggy Coins from combat & bosses",
+        options = {
+            { description = off_txt, data = 0 },
+            { description = is_zh and "偏少 (0.5x)" or "Low (0.5x)", data = 0.5 },
+            { description = is_zh and "标准 (1.0x 推荐)" or "Standard (1.0x Rec.)", data = 1.0 },
+            { description = is_zh and "丰厚 (1.5x)" or "Rich (1.5x)", data = 1.5 },
+            { description = is_zh and "爽快 (2.5x)" or "Abundant (2.5x)", data = 2.5 },
+        },
+        default = 1.0,
+    },
+
+    makeHeader("=== 配套奇魔猪装备 ===", "=== Kimoju Matching Gear ==="),
+    {
+        name = "pigBackpackPreserver",
+        label = is_zh and "猪猪背包保鲜度" or "Piggy Backpack Freshness",
+        hover = is_zh and "调节 24 格奇魔猪探头背包的食物腐烂速度（支持原版、冰箱、盐盒、永鲜与返鲜）" or "Adjust food spoilage rate inside the 24-slot Piggy Backpack",
+        options = {
+            { description = is_zh and "原版（100% 无保鲜）" or "Vanilla (100% Normal)", data = 1.0 },
+            { description = is_zh and "冰箱级（50% 推荐）" or "Ice Box (50% Rec.)", data = 0.5 },
+            { description = is_zh and "盐盒级（25% 强保鲜）" or "Salt Box (25% Strong)", data = 0.25 },
+            { description = is_zh and "永鲜（0% 不腐烂）" or "Perpetual (0% No Spoil)", data = 0 },
+            { description = is_zh and "返鲜（-50% 缓慢回鲜）" or "Restore (-50% Freshens)", data = -0.5 },
+        },
+        default = 0.5,
+    },
+
     makeHeader("=== 原版物品与角色独立增强 ===", "=== Individual Vanilla Buffs ==="),
     {
         name = "enableKrampusSack",
         label = is_zh and "坎普斯背包扩展" or "Krampus Sack Capacity",
-        hover = is_zh and "将坎普斯背包扩展为 30 格，同时适配融合布局（2×15 双排对齐）与分离布局（3×10）" or "Expand Krampus Sack to 30 slots with both Integrated (2x15) and Separated (3x10) layout support",
+        hover = is_zh and "将坎普斯背包扩展为 24 格，适配融合单排对齐与侧边 3×8 可拖动奇魔猪边框" or "Expand Krampus Sack to 24 slots with single-row integrated alignment and draggable 3x8 Kimoju frame",
         options = {
             { description = vanilla_txt, data = false },
-            { description = is_zh and "30 格（融合2×15 / 分离3×10）" or "30 Slots (2x15 / 3x10)", data = true },
+            { description = is_zh and "24 格（融合单排 / 分离 3×8 可拖动）" or "24 Slots (Integrated / Draggable 3x8)", data = true },
         },
         default = true,
     },

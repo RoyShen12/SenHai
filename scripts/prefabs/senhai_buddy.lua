@@ -1,5 +1,6 @@
 local Helper = require("common-helper")
 local I18N = require("senhai_i18n")
+local CoinDrops = require("senhai_coin_drops")
 local Brain = require("brains/senhai_buddy_brain")
 
 local KIND_DEFS = {
@@ -364,6 +365,7 @@ local function OnHitOther(inst, data)
     if target == nil or not target:IsValid() then
         return
     end
+    CoinDrops.MarkPlayerCombat(target)
     local def = KIND_DEFS[inst._buddy_kind]
     if def == nil then
         return

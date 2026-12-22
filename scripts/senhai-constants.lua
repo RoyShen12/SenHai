@@ -12,6 +12,8 @@ Constants.WeaponExpTable = {
     senhai_bean_blue = 250,
     senhai_bean_purple = 250,
     senhai_bean_pink = 250,
+    -- 实体猪猪币（回收按 25 分换 1 币，直接投喂给 20 分，杜绝刷分套利）
+    senhai_coin = 20,
 
     wetgoop = 1,
     spoiled_food = 1,

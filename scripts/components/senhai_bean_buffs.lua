@@ -25,6 +25,7 @@ local SenHaiBeanBuffs = Class(function(self, inst)
     self._tick_task = nil
     self._orig_maxtemp = nil
     self._orig_mintemp = nil
+    self.recycle_pts = 0
 
     for _, c in ipairs(BeanData.BEAN_ORDER) do
         self.counts[c] = 0
@@ -88,6 +89,14 @@ end
 
 function SenHaiBeanBuffs:IsTempActive(color)
     return (self.temp_left[color] or 0) > 0
+end
+
+function SenHaiBeanBuffs:GetRecyclePts()
+    return self.recycle_pts or 0
+end
+
+function SenHaiBeanBuffs:SetRecyclePts(val)
+    self.recycle_pts = math.max(0, math.floor(val or 0))
 end
 
 function SenHaiBeanBuffs:GetMaxHealthBonus()
@@ -442,12 +451,19 @@ function SenHaiBeanBuffs:OnSave()
             has_any = true
         end
     end
+    if (self.recycle_pts or 0) > 0 then
+        data.recycle_pts = math.floor(self.recycle_pts)
+        has_any = true
+    end
     return has_any and data or nil
 end
 
 function SenHaiBeanBuffs:OnLoad(data)
     if data == nil then
         return
+    end
+    if type(data.recycle_pts) == "number" and data.recycle_pts > 0 then
+        self.recycle_pts = math.floor(data.recycle_pts)
     end
     if type(data.counts) == "table" then
         for _, c in ipairs(BeanData.BEAN_ORDER) do
