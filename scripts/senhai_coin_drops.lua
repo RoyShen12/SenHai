@@ -24,6 +24,19 @@ local EXCLUDE_PREFABS = {
     puffin = true,
     carrat = true,
     lightflier = true,
+    grassgekko = true,
+    lightcrab = true,
+    mandrake_active = true,
+    smallbird = true,
+    ticoon = true,
+    bernie_active = true,
+    lavae_pet = true,
+    polly_rogers = true,
+    wobster_sheller_land = true,
+    wobster_moonglass_land = true,
+    wormwood_carrat = true,
+    wormwood_fruitdragon = true,
+    wormwood_lightflier = true,
     lavae = true,
     stalker_minion = true,
     stalker_minion1 = true,
@@ -192,6 +205,11 @@ local function RollDropCount(victim, rate)
     if pf == nil or EXCLUDE_PREFABS[pf] then
         return 0
     end
+    -- 注意：原版全系蜘蛛 (spider.lua) 均带 smallcreature 标签，青蛙 (frog.lua) 带 smallcreature + prey + hostile 标签！
+    -- 因此绝不可一刀切拦截 smallcreature；prey 也仅拦截非敌对/非怪物的无害小动物（兔子/火鸡/鼹鼠等）。
+    local is_harmless_prey = victim:HasTag("prey")
+        and not victim:HasTag("hostile")
+        and not victim:HasTag("monster")
     if victim:HasTag("player")
         or victim:HasTag("playerghost")
         or victim:HasTag("senhai_buddy")
@@ -199,11 +217,10 @@ local function RollDropCount(victim, rate)
         or victim:HasTag("abigail")
         or victim:HasTag("wall")
         or victim:HasTag("structure")
-        or victim:HasTag("prey")
+        or is_harmless_prey
         or victim:HasTag("bird")
         or victim:HasTag("butterfly")
         or victim:HasTag("insect")
-        or victim:HasTag("smallcreature")
         or victim:HasTag("shadowcreature")
         or victim:HasTag("shadowminion")
         or victim:HasTag("gestalt")

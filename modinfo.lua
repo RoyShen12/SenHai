@@ -33,7 +33,7 @@ local desc_en = [[
 description = is_uploader and (desc_zh .. "\n\n---\n\n" .. desc_en) or (is_zh and desc_zh or desc_en)
 
 author = "吵吵机器人"
-version = "3.1.0"
+version = "3.1.1"
 forumthread = ""
 
 dst_compatible = true
