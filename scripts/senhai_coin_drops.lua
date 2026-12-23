@@ -5,12 +5,10 @@ local BeanData = require("senhai_magic_beans_data")
 
 local M = {}
 
--- 禁止掉币的召唤小弟 / 群聚虫类 / 无害刷新物黑名单（防蜂箱、海星农场、Boss招小弟刷币）
+-- 禁止掉币的和平采集物 / 无害小动物 / Boss 召唤小弟黑名单（防蜂箱、海星农场、Boss招小弟刷币）
 local EXCLUDE_PREFABS = {
     bee = true,
-    killerbee = true,
     beeguard = true,
-    mosquito = true,
     butterfly = true,
     moonbutterfly = true,
     fireflies = true,
@@ -49,6 +47,8 @@ local EXCLUDE_PREFABS = {
     birchnutdrake = true,
     shadowtentacle = true,
     shadow_leech = true,
+    shadowchanneler = true,
+    ruins_shadeling = true,
     fused_shadeling = true,
     fused_shadeling_bomb = true,
     shadow_thrall_parasite = true,
@@ -60,6 +60,7 @@ local EXCLUDE_PREFABS = {
     tentacle_pillar_arm = true,
     cookiecutter = true,
     gnarwail_attack_horn = true,
+    wintersfeastbug = true,
 }
 
 -- 精准 Boss 掉币基础区间（标准档 1.0x，另有历战星级每 2 阶 +2 币加赠）
@@ -205,8 +206,9 @@ local function RollDropCount(victim, rate)
     if pf == nil or EXCLUDE_PREFABS[pf] then
         return 0
     end
-    -- 注意：原版全系蜘蛛 (spider.lua) 均带 smallcreature 标签，青蛙 (frog.lua) 带 smallcreature + prey + hostile 标签！
-    -- 因此绝不可一刀切拦截 smallcreature；prey 也仅拦截非敌对/非怪物的无害小动物（兔子/火鸡/鼹鼠等）。
+    -- 注意：原版全系蜘蛛 (spider.lua) 带 smallcreature，青蛙 (frog.lua) 带 smallcreature+prey+hostile，
+    -- 杀人蜂 (killerbee) 与蚊子 (mosquito) 带 insect，经典影怪 (crawlinghorror/terrorbeak) 带 shadowcreature！
+    -- 因此绝不一刀切过滤这些标签，和平小动物/召唤杂兵已由 EXCLUDE_PREFABS 与下方条件精准排除。
     local is_harmless_prey = victim:HasTag("prey")
         and not victim:HasTag("hostile")
         and not victim:HasTag("monster")
@@ -220,8 +222,6 @@ local function RollDropCount(victim, rate)
         or is_harmless_prey
         or victim:HasTag("bird")
         or victim:HasTag("butterfly")
-        or victim:HasTag("insect")
-        or victim:HasTag("shadowcreature")
         or victim:HasTag("shadowminion")
         or victim:HasTag("gestalt")
         or victim:HasTag("balloon")
@@ -234,7 +234,11 @@ local function RollDropCount(victim, rate)
         return 0
     end
     local maxhp = victim._senhai_base_maxhp or h.maxhealth or 0
-    if maxhp < 100 then
+    if maxhp < 50 then
+        return 0
+    end
+    -- 50~99 HP（例如 50 HP 洞穴蝙蝠 bat）仅放行敌对/怪物生物，绝不误放无害弱小动物
+    if maxhp < 100 and not victim:HasTag("hostile") and not victim:HasTag("monster") then
         return 0
     end
 
@@ -249,13 +253,18 @@ local function RollDropCount(victim, rate)
         return math.max(1, whole)
     end
 
-    -- 普通 / 进阶 / 精英三档血量梯队（标准档 1.0x）
+    -- 经典影怪（爬行恐惧 / 尖嘴恐惧 / 海影怪）：单独按温和 15% 控制防低理智无限刷
     local expected
-    if maxhp < 300 then
-        -- 小怪（100~299 HP：蜘蛛/猎犬/青蛙/鱼人/蝙蝠等）：约 14% 掉 1 币
+    if victim:HasTag("shadowcreature") then
+        expected = 0.15 * rate
+    elseif maxhp < 100 then
+        -- 50~99 HP 敌对小怪（如洞穴蝙蝠 bat）：10% 掉 1 币
+        expected = 0.10 * rate
+    elseif maxhp < 300 then
+        -- 小怪（100~299 HP：蜘蛛/杀人蜂/蚊子/青蛙/猎犬/鱼人/猴子等）：约 14% 掉 1 币
         expected = 0.14 * rate
     elseif maxhp < 700 then
-        -- 进阶怪（300~699 HP：战士蜘蛛/冰火狗/触手/发条骑士主教/高脚鸟/海象/电羊等）：约 35% 掉 1 币
+        -- 进阶怪（300~699 HP：战士蜘蛛/喷吐蜘蛛/触手/海象/电羊等）：约 35% 掉 1 币
         expected = 0.35 * rate
     else
         -- 精英怪（700+ HP：发条战车/树精/座狼/大象/石虾/坎普斯/裂隙精英等）：期望约 1.0 币（稳定掉 1 枚，高倍率可多枚）
