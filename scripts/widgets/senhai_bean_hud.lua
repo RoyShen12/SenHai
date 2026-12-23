@@ -137,7 +137,9 @@ local SenHaiBeanHud = Class(Widget, function(self, owner)
 
     -- ======================== 1. 收起态小巧胶囊徽章 ========================
     self.badge = self:AddChild(Widget("bean_badge"))
-    local bw, bh = 148, 38
+    local bw, bh = 164, 38
+    self.badge_w = bw
+    self.badge_h = bh
     self.badge_border, self.badge_bg = AddBorderedRect(
         self.badge, bw, bh,
         { 0.14, 0.10, 0.08, 0.88 },
@@ -156,13 +158,13 @@ local SenHaiBeanHud = Class(Widget, function(self, owner)
 
     -- 胶囊主文字：魔豆 0/7
     self.badge_text = self.badge:AddChild(Text(BODYTEXTFONT, 22, ""))
-    self.badge_text:SetPosition(14, 1, 0)
+    self.badge_text:SetPosition(11, 1, 0)
     self.badge_text:SetColour(0.98, 0.93, 0.80, 1)
     self.badge_text:SetClickable(false)
 
-    -- 活动临时 Buff 小红/金点角标
+    -- 活动临时 Buff 绿点角标
     self.badge_dot = MakeBox(self.badge, 8, 8, 0.35, 0.95, 0.65, 1)
-    self.badge_dot:SetPosition(bw * 0.5 - 10, bh * 0.5 - 10, 0)
+    self.badge_dot:SetPosition(bw * 0.5 - 9, bh * 0.5 - 9, 0)
     self.badge_dot:Hide()
 
     -- 精确贴合胶囊的透明点击与拖拽热区
@@ -171,8 +173,8 @@ local SenHaiBeanHud = Class(Widget, function(self, owner)
     self.badge_hit:SetTint(0, 0, 0, 0)
     self.badge_hit:SetClickable(true)
     self.badge_hit:SetTooltip(IsZh()
-        and "左键：展开/收起七色魔豆面板\n左键拖动：自由移位（自动记住）\n右键：一键复位"
-        or "Left-click: Toggle Magic Beans panel\nDrag: Move (auto-saved)\nRight-click: Reset position")
+        and "左键：展开/收起七色魔豆面板\n左键拖动：整体移位（展开态可拖面板或徽章）\n右键：一键复位"
+        or "Left-click: Toggle Magic Beans panel\nDrag: Move whole HUD (badge or panel)\nRight-click: Reset position")
 
     self.badge_hit.OnGainFocus = function()
         self.badge_border:SetTint(1.0, 0.84, 0.45, 1)
@@ -181,7 +183,7 @@ local SenHaiBeanHud = Class(Widget, function(self, owner)
         self.badge_border:SetTint(0.82, 0.65, 0.34, 0.95)
     end
     self.badge_hit.OnMouseButton = function(_, button, down)
-        return self:OnBadgeMouseButton(button, down)
+        return self:OnDragHandleMouseButton(button, down, true)
     end
 
     -- ======================== 2. 展开态七色魔豆图鉴面板 ========================
@@ -191,11 +193,14 @@ local SenHaiBeanHud = Class(Widget, function(self, owner)
     self.panel = self:AddChild(Widget("bean_panel"))
     self.panel:SetPosition(0, -(bh * 0.5 + ph * 0.5 + 8), 0)
 
-    -- 面板整体底板（可阻挡穿透点到地面）
+    -- 面板整体底板：阻挡点击穿透 + 左键按住面板任意处带着徽章一起整体拖动
     self.panel_blocker = self.panel:AddChild(Image("images/global.xml", "square.tex"))
     self.panel_blocker:SetSize(pw, ph)
     self.panel_blocker:SetTint(0, 0, 0, 0)
     self.panel_blocker:SetClickable(true)
+    self.panel_blocker.OnMouseButton = function(_, button, down)
+        return self:OnDragHandleMouseButton(button, down, false)
+    end
 
     AddBorderedRect(
         self.panel, pw, ph,
@@ -351,8 +356,8 @@ local SenHaiBeanHud = Class(Widget, function(self, owner)
 
     -- 底栏操作提示
     local foot_txt = self.panel:AddChild(Text(BODYTEXTFONT, 17,
-        zh and "吃1颗获临时效果 · 同色吃满3颗永久生效 · 拖动顶部徽章移位 / 右键复位"
-        or "Eat 1 for temp buff · Eat 3 of same color for permanent · Drag badge to move / Right-click to reset"))
+        zh and "吃1颗获临时效果 · 同色吃满3颗永久生效 · 按住徽章或面板整体拖动 / 右键徽章复位"
+        or "Eat 1 for temp · 3 same color for perm · Drag badge or panel to move / Right-click badge to reset"))
     foot_txt:SetRegionSize(pw - 24, 22)
     foot_txt:SetPosition(0, -ph * 0.5 + 16, 0)
     foot_txt:SetColour(0.68, 0.62, 0.52, 1)
@@ -427,35 +432,90 @@ function SenHaiBeanHud:TickLocalCountdown(dt)
     end
 end
 
-function SenHaiBeanHud:UpdatePanelSmartAnchor()
+function SenHaiBeanHud:MeasureParentScale()
+    local p0 = self:GetPosition()
+    local w0 = self:GetWorldPosition()
+    self:SetPosition(p0.x + 100, p0.y + 100, 0)
+    local w1 = self:GetWorldPosition()
+    self:SetPosition(p0.x, p0.y, 0)
+    local sx, sy = (w1.x - w0.x) / 100, (w1.y - w0.y) / 100
+    if math.abs(sx) < 0.01 then sx = 1 end
+    if math.abs(sy) < 0.01 then sy = 1 end
+    return sx, sy
+end
+
+function SenHaiBeanHud:ClampBadgeOnScreen()
+    local sw, sh = TheSim:GetScreenSize()
+    if sw <= 0 or sh <= 0 then
+        return
+    end
+    local sx, sy = self:MeasureParentScale()
+    local wp = self:GetWorldPosition()
+    local p = self:GetPosition()
+    local pad_x = (self.badge_w or 164) * 0.5 * math.abs(sx) + 8
+    local pad_y = (self.badge_h or 38) * 0.5 * math.abs(sy) + 8
+    local clamped_wx = math.max(pad_x, math.min(sw - pad_x, wp.x))
+    local clamped_wy = math.max(pad_y, math.min(sh - pad_y, wp.y))
+    local dwx = clamped_wx - wp.x
+    local dwy = clamped_wy - wp.y
+    if math.abs(dwx) > 0.5 or math.abs(dwy) > 0.5 then
+        self:SetPosition(p.x + dwx / sx, p.y + dwy / sy, 0)
+    end
+end
+
+function SenHaiBeanHud:UpdatePanelSmartAnchor(keep_vertical_dir)
     if self.panel == nil then
         return
     end
     local sw, sh = TheSim:GetScreenSize()
+    local sx, sy = self:MeasureParentScale()
     local wp = self:GetWorldPosition()
-    local px = 0
-    local py = -(38 * 0.5 + self.panel_h * 0.5 + 8)
+    local bh = self.badge_h or 38
+    local offset_y = bh * 0.5 + self.panel_h * 0.5 + 8
+    local abs_sx = math.abs(sx)
+    local abs_sy = math.abs(sy)
 
-    -- 靠近屏幕下半区时自动朝上方展开，绝不裁出屏幕底边
-    if sh > 0 and wp.y < sh * 0.52 then
-        py = (38 * 0.5 + self.panel_h * 0.5 + 8)
-    end
-    -- 靠近屏幕左右边缘时自动内收对齐
-    if sw > 0 then
-        local half_px = self.panel_w * 0.45
-        if wp.x + half_px > sw - 12 then
-            px = -self.panel_w * 0.36
-        elseif wp.x - half_px < 12 then
-            px = self.panel_w * 0.36
+    local px = 0
+    local cur_pos = self.panel:GetPosition()
+    local py = (keep_vertical_dir and cur_pos.y > 0) and offset_y or -offset_y
+
+    -- 仅在真正超出屏幕上下边界时翻转方向，避免日常拖动松手时无故乱跳
+    if sh > 0 then
+        local half_ph_world = self.panel_h * 0.5 * abs_sy
+        if py < 0 then
+            local bottom_edge = wp.y + py * abs_sy - half_ph_world
+            local top_if_flip = wp.y + offset_y * abs_sy + half_ph_world
+            if bottom_edge < 12 and top_if_flip <= sh - 12 then
+                py = offset_y
+            end
+        else
+            local top_edge = wp.y + py * abs_sy + half_ph_world
+            local bottom_if_flip = wp.y - offset_y * abs_sy - half_ph_world
+            if top_edge > sh - 12 and bottom_if_flip >= 12 then
+                py = -offset_y
+            end
         end
     end
+
+    -- 左右仅在真正超界时做最小幅度内收，完全不突兀
+    if sw > 0 then
+        local half_pw_world = self.panel_w * 0.5 * abs_sx
+        local right_over = (wp.x + half_pw_world) - (sw - 12)
+        local left_over = 12 - (wp.x - half_pw_world)
+        if right_over > 0 then
+            px = -right_over / abs_sx
+        elseif left_over > 0 then
+            px = left_over / abs_sx
+        end
+    end
+
     self.panel:SetPosition(px, py, 0)
 end
 
 function SenHaiBeanHud:SetExpanded(open)
     self.expanded = open == true
     if self.expanded then
-        self:UpdatePanelSmartAnchor()
+        self:UpdatePanelSmartAnchor(false)
         self.panel:Show()
         self:MoveToFront()
         self:RequestServerSync()
@@ -576,16 +636,17 @@ function SenHaiBeanHud:StopDrag(save_if_moved)
     self._dragging = false
     self._drag_moved = false
     if save_if_moved and moved and self.inst ~= nil and self.inst:IsValid() then
+        self:ClampBadgeOnScreen()
         local p = self:GetPosition()
         TheSim:SetPersistentString(SAVE_POS_KEY, string.format("%.1f,%.1f", p.x, p.y), false)
         if self.expanded then
-            self:UpdatePanelSmartAnchor()
+            self:UpdatePanelSmartAnchor(true)
         end
     end
     return moved
 end
 
-function SenHaiBeanHud:OnBadgeMouseButton(button, down)
+function SenHaiBeanHud:OnDragHandleMouseButton(button, down, allow_toggle_and_reset)
     if button == MOUSEBUTTON_LEFT then
         if down then
             self:StopDrag(false)
@@ -596,14 +657,7 @@ function SenHaiBeanHud:OnBadgeMouseButton(button, down)
             self._drag_start_p = self:GetPosition()
 
             -- 实测父节点累计缩放（绝不拆包 Widget:GetScale()！）
-            local p0 = self:GetPosition()
-            local w0 = self:GetWorldPosition()
-            self:SetPosition(p0.x + 100, p0.y + 100, 0)
-            local w1 = self:GetWorldPosition()
-            self:SetPosition(p0.x, p0.y, 0)
-            local sx, sy = (w1.x - w0.x) / 100, (w1.y - w0.y) / 100
-            self._sx = math.abs(sx) < 0.01 and 1 or sx
-            self._sy = math.abs(sy) < 0.01 and 1 or sy
+            self._sx, self._sy = self:MeasureParentScale()
 
             self._move_handler = TheInput:AddMoveHandler(function()
                 if not self._dragging or self.inst == nil or not self.inst:IsValid() then
@@ -626,7 +680,7 @@ function SenHaiBeanHud:OnBadgeMouseButton(button, down)
             self._up_handler = TheInput:AddMouseButtonHandler(function(btn, is_down)
                 if btn == MOUSEBUTTON_LEFT and not is_down then
                     local moved = self:StopDrag(true)
-                    if not moved then
+                    if not moved and allow_toggle_and_reset then
                         self:SetExpanded(not self.expanded)
                         TheFrontEnd:GetSound():PlaySound("dontstarve/HUD/click_move")
                     end
@@ -634,14 +688,16 @@ function SenHaiBeanHud:OnBadgeMouseButton(button, down)
             end)
         end
         return true
-    elseif button == MOUSEBUTTON_RIGHT and not down then
-        self:StopDrag(false)
-        self:SetPosition(DEFAULT_POS.x, DEFAULT_POS.y, 0)
-        TheSim:SetPersistentString(SAVE_POS_KEY, "", false)
-        if self.expanded then
-            self:UpdatePanelSmartAnchor()
+    elseif button == MOUSEBUTTON_RIGHT then
+        if allow_toggle_and_reset and not down then
+            self:StopDrag(false)
+            self:SetPosition(DEFAULT_POS.x, DEFAULT_POS.y, 0)
+            TheSim:SetPersistentString(SAVE_POS_KEY, "", false)
+            if self.expanded then
+                self:UpdatePanelSmartAnchor(false)
+            end
+            TheFrontEnd:GetSound():PlaySound("dontstarve/HUD/click_move")
         end
-        TheFrontEnd:GetSound():PlaySound("dontstarve/HUD/click_move")
         return true
     end
     return false
