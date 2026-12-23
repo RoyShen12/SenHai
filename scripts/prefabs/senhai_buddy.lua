@@ -540,7 +540,8 @@ local function TeleportToOwnerSafe(inst, keep_combat_target)
     end
     inst._stuck_ticks = 0
     inst._busy_ticks = 0
-    inst._last_check_x, _, inst._last_check_z = inst.Transform:GetWorldPosition()
+    local cx, _, cz = inst.Transform:GetWorldPosition()
+    inst._last_check_x, inst._last_check_z = cx, cz
     local fx = SpawnPrefab("small_puff")
     if fx ~= nil then
         fx.Transform:SetPosition(inst.Transform:GetWorldPosition())
@@ -768,7 +769,8 @@ local function MakeBuddyPrefab(kind)
         inst.OnEntityWake = function(ent)
             ent._stuck_ticks = 0
             ent._busy_ticks = 0
-            ent._last_check_x, _, ent._last_check_z = ent.Transform:GetWorldPosition()
+            local wx, _, wz = ent.Transform:GetWorldPosition()
+            ent._last_check_x, ent._last_check_z = wx, wz
             if ent.sg ~= nil and ent.components.health ~= nil and not ent.components.health:IsDead() then
                 if ent.sg:HasStateTag("busy") and not ent.sg:HasStateTag("dead") then
                     ent.sg:GoToState("idle")
