@@ -17,13 +17,14 @@ local RUNNING = _G.RUNNING
 local SUCCESS = _G.SUCCESS
 local FAILED = _G.FAILED
 
-local TELEPORT_DIST_SQ = 26 * 26
-local MAX_CHASE_TIME = 6
+local TELEPORT_DIST_SQ = 20 * 20
+local MAX_CHASE_TIME = 8
 local MAX_CHASE_DIST = 16
 local MIN_BUDDY_SEP = 1.65
 local MIN_BUDDY_SEP_SQ = MIN_BUDDY_SEP * MIN_BUDDY_SEP
-local MIN_FOLLOW_DIST = 1.6
-local MAX_FOLLOW_DIST = 6.8
+-- 关键防卡死：MIN_FOLLOW_DIST 设为 0，彻底禁用原版 Follow 的直线盲退 BACKOFF（极易把猪灵顶死在水湾/墙角/地形边缘）
+local MIN_FOLLOW_DIST = 0
+local MAX_FOLLOW_DIST = 4.8
 
 local function GetOwner(inst)
     local owner = inst._senhai_owner
@@ -40,7 +41,7 @@ end
 
 local function GetTargetFollowDist(inst)
     local slot = inst._buddy_slot or 1
-    return 2.4 + ((slot - 1) % 3) * 0.9
+    return 2.0 + ((slot - 1) % 3) * 0.7
 end
 
 local function GetPeerBuddies(inst)
@@ -106,10 +107,10 @@ local function FindStepAsideTarget(inst)
     end
     for _, deg_off in ipairs({ 0, 40, -40, 85, -85, 130, -130 }) do
         local ang = away_ang + deg_off * DEGREES
-        local tx = px + math.cos(ang) * 2.4
-        local tz = pz + math.sin(ang) * 2.4
+        local tx = px + math.cos(ang) * 2.2
+        local tz = pz + math.sin(ang) * 2.2
         local odx, odz = tx - ox, tz - oz
-        if (odx * odx + odz * odz) <= 36.0
+        if (odx * odx + odz * odz) <= 25.0
             and TheWorld.Map:IsPassableAtPoint(tx, iy, tz)
             and IsClearOfPeers(inst, tx, tz, MIN_BUDDY_SEP_SQ * 0.85)
         then
@@ -119,7 +120,7 @@ local function FindStepAsideTarget(inst)
     return nil
 end
 
---- 持续完整走完的防重叠轻挪节点（保持 RUNNING 直到真正走到目标点，外加 4.5s 冷却，彻底杜绝与 Wander 打架抽搐！）
+--- 持续完整走完的防重叠轻挪节点（带 OnStop 清理 + 0.15s 节流，杜绝与 Follow/Wander 抢控抽搐）
 local StepAsideFromPeers = Class(BehaviourNode, function(self, inst)
     BehaviourNode._ctor(self, "StepAsideFromPeers")
     self.inst = inst
@@ -127,6 +128,13 @@ local StepAsideFromPeers = Class(BehaviourNode, function(self, inst)
     self.start_time = 0
     self.next_allowed = 0
 end)
+
+function StepAsideFromPeers:OnStop()
+    self.dest = nil
+    if self.inst ~= nil and self.inst:IsValid() and self.inst.components.locomotor ~= nil then
+        self.inst.components.locomotor:Stop()
+    end
+end
 
 function StepAsideFromPeers:Visit()
     local now = GetTime()
@@ -144,8 +152,9 @@ function StepAsideFromPeers:Visit()
         self.start_time = now
         self.status = RUNNING
         self.inst.components.locomotor:GoToPoint(self.dest, nil, false)
+        self:Sleep(0.15)
     elseif self.status == RUNNING then
-        if self.dest == nil or (now - self.start_time) > 2.2 then
+        if self.dest == nil or (now - self.start_time) > 2.0 then
             self.inst.components.locomotor:Stop()
             self.dest = nil
             self.next_allowed = now + 4.5
@@ -153,13 +162,14 @@ function StepAsideFromPeers:Visit()
             return
         end
         local dsq = self.inst:GetDistanceSqToPoint(self.dest.x, self.dest.y, self.dest.z)
-        if dsq <= 0.36 then
+        if dsq <= 0.42 then
             self.inst.components.locomotor:Stop()
             self.dest = nil
             self.next_allowed = now + 4.5
             self.status = SUCCESS
         else
             self.inst.components.locomotor:GoToPoint(self.dest, nil, false)
+            self:Sleep(0.15)
         end
     end
 end
@@ -169,36 +179,35 @@ local function ShouldTeleportToOwner(inst)
     if owner == nil then
         return false
     end
-    return inst:GetDistanceSqToInst(owner) > TELEPORT_DIST_SQ
+    if inst:GetDistanceSqToInst(owner) > TELEPORT_DIST_SQ then
+        return true
+    end
+    -- 主人上船/下船或跨岛不同平台且距离较远时，立刻闪现归队，避免卡死岸边
+    if inst:GetCurrentPlatform() ~= owner:GetCurrentPlatform() and inst:GetDistanceSqToInst(owner) > 64 then
+        return true
+    end
+    return false
 end
 
-local function TeleportToOwner(inst)
+local function TeleportToOwner(inst, keep_combat_target)
+    if inst.TeleportToOwnerSafe ~= nil then
+        inst:TeleportToOwnerSafe(keep_combat_target)
+        return
+    end
     local owner = GetOwner(inst)
     if owner == nil then
         return
     end
     local ox, oy, oz = owner.Transform:GetWorldPosition()
-    local base_ang = math.random() * PI * 2
-    local placed = false
-    for _, deg_off in ipairs({ 0, 45, -45, 90, -90, 135, -135, 180 }) do
-        local ang = base_ang + deg_off * DEGREES
-        local dist = 2.0 + math.random() * 1.4
-        local tx, tz = ox + math.cos(ang) * dist, oz + math.sin(ang) * dist
-        if TheWorld.Map:IsPassableAtPoint(tx, oy, tz) and IsClearOfPeers(inst, tx, tz, MIN_BUDDY_SEP_SQ) then
-            inst.Transform:SetPosition(tx, oy, tz)
-            placed = true
-            break
-        end
+    inst.Transform:SetPosition(ox, oy, oz)
+    if not keep_combat_target and inst.components.combat ~= nil then
+        inst.components.combat:SetTarget(nil)
     end
-    if not placed then
-        inst.Transform:SetPosition(ox, oy, oz)
-    end
-    inst.components.combat:SetTarget(nil)
-    local fx = SpawnPrefab("small_puff")
-    if fx ~= nil then
-        fx.Transform:SetPosition(inst.Transform:GetWorldPosition())
-        fx.Transform:SetScale(0.65, 0.65, 0.65)
-    end
+end
+
+local function ShouldWalkInChase(inst)
+    -- 吐网叽居为远程（6.8 格），用 walk 标志让原版 ChaseAndAttack 严格按 CalcAttackRangeSq 停步输出，绝不强行顶怪贴脸卡住
+    return inst._buddy_kind == "spider_spitter"
 end
 
 local SenHaiBuddyBrain = Class(Brain, function(self, inst)
@@ -208,7 +217,7 @@ end)
 function SenHaiBuddyBrain:OnStart()
     local root = PriorityNode({
         IfNode(function() return ShouldTeleportToOwner(self.inst) end, "TeleportToOwner",
-            ActionNode(function() TeleportToOwner(self.inst) end)),
+            ActionNode(function() TeleportToOwner(self.inst, false) end)),
 
         WhileNode(function()
             return self.inst._buddy_kind ~= "spider_healer"
@@ -216,19 +225,19 @@ function SenHaiBuddyBrain:OnStart()
                 and GetOwner(self.inst) ~= nil
                 and self.inst:GetDistanceSqToInst(GetOwner(self.inst)) < (MAX_CHASE_DIST * MAX_CHASE_DIST)
         end, "AssistCombat",
-            ChaseAndAttack(self.inst, MAX_CHASE_TIME, MAX_CHASE_DIST)),
+            ChaseAndAttack(self.inst, MAX_CHASE_TIME, MAX_CHASE_DIST, nil, nil, ShouldWalkInChase)),
 
         Follow(self.inst, GetOwner, MIN_FOLLOW_DIST, GetTargetFollowDist, MAX_FOLLOW_DIST),
 
         StepAsideFromPeers(self.inst),
 
-        Wander(self.inst, GetOwnerPos, 5.5, {
-            minwalktime = 0.9,
-            randwalktime = 0.8,
-            minwaittime = 4.0,
-            randwaittime = 3.5,
+        Wander(self.inst, GetOwnerPos, 4.2, {
+            minwalktime = 0.8,
+            randwalktime = 0.7,
+            minwaittime = 3.0,
+            randwaittime = 2.5,
         }),
-    }, 0.30)
+    }, 0.25)
 
     self.bt = BT(self.inst, root)
 end

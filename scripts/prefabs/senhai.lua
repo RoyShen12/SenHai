@@ -254,6 +254,10 @@ local function AlertBuddiesTarget(inst, owner, target)
     if inst._buddies == nil or target == nil or not target:IsValid() then
         return
     end
+    if owner ~= nil and owner:IsValid() then
+        owner._senhai_last_target = target
+        owner._senhai_last_target_time = GetTime()
+    end
     if not Helper.IsValidHostileTarget(owner, target) then
         return
     end
@@ -263,7 +267,11 @@ local function AlertBuddiesTarget(inst, owner, target)
             and buddy.components.health ~= nil and not buddy.components.health:IsDead()
             and buddy.components.combat ~= nil
         then
-            if buddy.components.combat.target == nil or not buddy.components.combat.target:IsValid() then
+            local cur = buddy.components.combat.target
+            local cur_invalid = cur == nil or not cur:IsValid()
+                or (cur.components.health ~= nil and cur.components.health:IsDead())
+                or (owner ~= nil and owner:IsValid() and cur:GetDistanceSqToInst(owner) > 16 * 16)
+            if cur_invalid then
                 buddy.components.combat:SetTarget(target)
             end
         end

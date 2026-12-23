@@ -27,7 +27,7 @@ local KIND_DEFS = {
         shadow_h = 0.72,
     },
     spider_spitter = {
-        speed = 5.6,
+        speed = 6.2,
         range = 6.8,
         period = 1.45,
         hp_mult = 0.85,
@@ -99,12 +99,31 @@ local KIND_DEFS = {
     },
 }
 
+local function IsValidBuddyTarget(inst, owner, target)
+    if target == nil or not target:IsValid() or target:IsInLimbo() then
+        return false
+    end
+    if Helper.IsValidHostileTarget(owner, target) then
+        return true
+    end
+    -- 如果目标正在主动攻击猪猪灵自己，只要不是玩家/友军/墙体，立刻允许反击
+    if target.components ~= nil and target.components.combat ~= nil
+        and target.components.health ~= nil and not target.components.health:IsDead()
+        and target.components.combat.target == inst
+        and not target:HasTag("player") and not target:HasTag("companion")
+        and not target:HasTag("senhai_buddy") and not target:HasTag("wall")
+    then
+        return inst.components.combat == nil or inst.components.combat:CanTarget(target)
+    end
+    return false
+end
+
 local function KeepTargetFn(inst, target)
     local owner = inst._senhai_owner
     if owner == nil or not owner:IsValid() then
         return false
     end
-    if not Helper.IsValidHostileTarget(owner, target) then
+    if not IsValidBuddyTarget(inst, owner, target) then
         return false
     end
     return inst:GetDistanceSqToInst(owner) <= 18 * 18
@@ -117,20 +136,28 @@ local function RetargetFn(inst)
         return nil
     end
     -- 灵敏安全护主策略：
-    -- 只要周围 16 格内有敌对生物对主人产生仇恨、攻击同伴，或正是主人正在攻击的目标，优先锁最近威胁主动迎战！
-    -- 对未起仇恨的基地中立生物（牛、猪人等）绝不乱惹。
+    -- 1) 周围 16 格内有敌对生物仇恨主人/猪猪灵/附近队友，或正是主人正在/3 秒内刚打过的目标，立刻锁最近威胁迎战！
+    -- 2) 对未起仇恨的基地中立生物（牛、猪人等）绝不乱惹。
     local ox, oy, oz = owner.Transform:GetWorldPosition()
     local ents = TheSim:FindEntities(ox, oy, oz, 16, { "_combat", "_health" }, { "FX", "NOCLICK", "INLIMBO", "playerghost", "senhai_buddy" })
     local best = nil
     local best_dsq = math.huge
     local owner_target = (owner.components.combat ~= nil and owner.components.combat.target) or nil
+    local recent_target = nil
+    if owner._senhai_last_target ~= nil and owner._senhai_last_target:IsValid()
+        and owner._senhai_last_target_time ~= nil and (GetTime() - owner._senhai_last_target_time) <= 3.5
+    then
+        recent_target = owner._senhai_last_target
+    end
 
     for _, v in ipairs(ents) do
         if v:IsValid() and v.components ~= nil and v.components.combat ~= nil then
             local vt = v.components.combat.target
-            local hates_us = (vt == owner) or (vt ~= nil and vt:IsValid() and vt:HasTag("senhai_buddy"))
-            local owner_hitting = (owner_target == v)
-            if (hates_us or owner_hitting) and Helper.IsValidHostileTarget(owner, v) then
+            local hates_us = (vt == owner)
+                or (vt == inst)
+                or (vt ~= nil and vt:IsValid() and (vt:HasTag("senhai_buddy") or (vt:HasTag("player") and vt:GetDistanceSqToInst(owner) <= 144)))
+            local owner_hitting = (owner_target == v) or (recent_target == v)
+            if (hates_us or owner_hitting) and IsValidBuddyTarget(inst, owner, v) then
                 local dsq = inst:GetDistanceSqToInst(v)
                 if dsq < best_dsq then
                     best_dsq = dsq
@@ -148,7 +175,7 @@ local function OnBuddyAttacked(inst, data)
     if attacker == nil or not attacker:IsValid() or owner == nil or not owner:IsValid() then
         return
     end
-    if not Helper.IsValidHostileTarget(owner, attacker) then
+    if not IsValidBuddyTarget(inst, owner, attacker) then
         return
     end
     if inst._buddy_kind ~= "spider_healer" and inst.components.combat ~= nil then
@@ -243,7 +270,7 @@ local function DoHealerPulse(inst)
             cfx.Transform:SetPosition(ix, iy, iz)
             cfx.Transform:SetScale(scale, scale, scale)
         end
-        if inst.sg ~= nil and not inst.sg:HasStateTag("busy") then
+        if inst.sg ~= nil and inst.sg:HasStateTag("idle") then
             inst.AnimState:PlayAnimation("attack", false)
             inst.AnimState:PushAnimation("idle", true)
         end
@@ -318,7 +345,7 @@ local function DoHiderTaunt(inst)
                 end)
             end
         end
-        if inst.sg ~= nil and not inst.sg:HasStateTag("busy") then
+        if inst.sg ~= nil and inst.sg:HasStateTag("idle") then
             inst.AnimState:PlayAnimation("attack", false)
             inst.AnimState:PushAnimation("idle", true)
         end
@@ -464,6 +491,127 @@ local function ApplyBuddyStats(inst, staff, owner, props)
     inst._poison_dmg = props.summon_poison_dmg or 3
 end
 
+local function TeleportToOwnerSafe(inst, keep_combat_target)
+    local owner = inst._senhai_owner
+    if owner == nil or not owner:IsValid() or owner:HasTag("playerghost") then
+        return
+    end
+    local ox, oy, oz = owner.Transform:GetWorldPosition()
+    local base_ang = math.random() * PI * 2
+    local placed = false
+    local peers = (inst._senhai_staff ~= nil and inst._senhai_staff:IsValid()) and inst._senhai_staff._buddies or nil
+    for _, deg_off in ipairs({ 0, 45, -45, 90, -90, 135, -135, 180 }) do
+        local ang = base_ang + deg_off * DEGREES
+        local dist = 1.8 + math.random() * 1.4
+        local tx, tz = ox + math.cos(ang) * dist, oz + math.sin(ang) * dist
+        if TheWorld.Map:IsPassableAtPoint(tx, oy, tz) then
+            local clear = true
+            if peers ~= nil then
+                for _, peer in ipairs(peers) do
+                    if peer ~= nil and peer ~= inst and peer:IsValid() then
+                        local px, _, pz = peer.Transform:GetWorldPosition()
+                        local dx, dz = tx - px, tz - pz
+                        if (dx * dx + dz * dz) < (1.4 * 1.4) then
+                            clear = false
+                            break
+                        end
+                    end
+                end
+            end
+            if clear then
+                inst.Transform:SetPosition(tx, oy, tz)
+                placed = true
+                break
+            end
+        end
+    end
+    if not placed then
+        inst.Transform:SetPosition(ox, oy, oz)
+    end
+    if inst.components.locomotor ~= nil then
+        inst.components.locomotor:Stop()
+        inst.components.locomotor:ResetPath()
+    end
+    if inst.sg ~= nil and not inst.sg:HasStateTag("dead") then
+        inst.sg:GoToState("idle")
+    end
+    if not keep_combat_target and inst.components.combat ~= nil then
+        inst.components.combat:SetTarget(nil)
+    end
+    inst._stuck_ticks = 0
+    inst._busy_ticks = 0
+    inst._last_check_x, _, inst._last_check_z = inst.Transform:GetWorldPosition()
+    local fx = SpawnPrefab("small_puff")
+    if fx ~= nil then
+        fx.Transform:SetPosition(inst.Transform:GetWorldPosition())
+        fx.Transform:SetScale(0.65, 0.65, 0.65)
+    end
+end
+
+local function AntiStuckWatchdog(inst)
+    if inst == nil or not inst:IsValid() or inst.components.health == nil or inst.components.health:IsDead() then
+        return
+    end
+
+    -- 1. SG 死锁兜底：非死亡 busy 状态持续超过 1.5s，立即强制解救回 idle
+    if inst.sg ~= nil and inst.sg:HasStateTag("busy") and not inst.sg:HasStateTag("dead") then
+        inst._busy_ticks = (inst._busy_ticks or 0) + 1
+        if inst._busy_ticks >= 3 then
+            inst._busy_ticks = 0
+            if inst.components.locomotor ~= nil then
+                inst.components.locomotor:Stop()
+            end
+            inst.sg:GoToState("idle")
+        end
+        return
+    else
+        inst._busy_ticks = 0
+    end
+
+    -- 2. 原地踏步/地形卡死自救：正在试图移动，但 1.5 秒内几乎没挪动（例如被水湾/墙角/地形边缘挡住）
+    local loco = inst.components.locomotor
+    local trying_move = (inst.sg ~= nil and inst.sg:HasStateTag("moving"))
+        or (loco ~= nil and loco:WantsToMoveForward())
+    local ix, _, iz = inst.Transform:GetWorldPosition()
+
+    if not trying_move then
+        inst._stuck_ticks = 0
+        inst._last_check_x, inst._last_check_z = ix, iz
+        return
+    end
+
+    if inst._last_check_x == nil then
+        inst._last_check_x, inst._last_check_z = ix, iz
+        inst._stuck_ticks = 0
+        return
+    end
+
+    local dx = ix - inst._last_check_x
+    local dz = iz - inst._last_check_z
+    local moved_sq = dx * dx + dz * dz
+    if moved_sq >= (0.45 * 0.45) then
+        -- 正常前进中，刷新基准坐标
+        inst._last_check_x, inst._last_check_z = ix, iz
+        inst._stuck_ticks = 0
+        return
+    end
+
+    inst._stuck_ticks = (inst._stuck_ticks or 0) + 1
+    if inst._stuck_ticks == 2 then
+        -- 卡住 1.0 秒：先清掉旧寻路路径强制重算，尝试绕开眼前小障碍
+        if loco ~= nil then
+            loco:ResetPath()
+        end
+    elseif inst._stuck_ticks >= 4 then
+        -- 卡住 2.0 秒：直接优雅闪现回主人身边安全空位（若正在打主人身边的怪则保留仇恨，落地即打）
+        local owner = inst._senhai_owner
+        local target = inst.components.combat ~= nil and inst.components.combat.target or nil
+        local keep_target = (owner ~= nil and owner:IsValid() and target ~= nil and target:IsValid()
+            and target:GetDistanceSqToInst(owner) <= 16 * 16)
+        TeleportToOwnerSafe(inst, keep_target)
+    end
+end
+
 local function MakeBuddyPrefab(kind)
     local prefab_name = "senhai_buddy_" .. kind
     local def = KIND_DEFS[kind]
@@ -549,8 +697,10 @@ local function MakeBuddyPrefab(kind)
 
         inst:AddComponent("locomotor")
         inst.components.locomotor.walkspeed = def.speed
-        inst.components.locomotor.runspeed = def.speed * 1.15
+        inst.components.locomotor.runspeed = def.speed * 1.22
         inst.components.locomotor:SetTriggersCreep(false)
+        -- 免疫蜘蛛网/雪地/沼泽减速带，移动丝滑不卡顿
+        inst.components.locomotor:EnableGroundSpeedMultiplier(false)
 
         inst:AddComponent("health")
         inst.components.health:SetMaxHealth(200)
@@ -566,7 +716,7 @@ local function MakeBuddyPrefab(kind)
         inst.components.combat:SetAttackPeriod(def.period)
         inst.components.combat:SetRange(def.range, def.range + 0.6)
         inst.components.combat:SetKeepTargetFunction(KeepTargetFn)
-        inst.components.combat:SetRetargetFunction(0.5, RetargetFn)
+        inst.components.combat:SetRetargetFunction(0.35, RetargetFn)
 
         -- 吐网叽居远程发射专属白丝球弹幕（使用白丝球自带 weapon + planardamage 原生结算，绝不触发 combat.lua:891 空 weapon 崩溃！）
         if def.ranged_web then
@@ -602,9 +752,29 @@ local function MakeBuddyPrefab(kind)
         inst:ListenForEvent("attacked", OnBuddyAttacked)
 
         inst:SetStateGraph("SGsenhai_buddy")
+        if inst.sg ~= nil then
+            -- 不因电击跳进未定义状态或反复卡硬直
+            inst.sg.mem.noelectrocute = true
+        end
         inst:SetBrain(Brain)
 
         inst.ApplyBuddyStats = ApplyBuddyStats
+        inst.TeleportToOwnerSafe = TeleportToOwnerSafe
+
+        -- 0.5 秒轻量守护任务：实时监测原地踏步/地形卡死/SG 死锁并自动脱困
+        inst._antistuck_task = inst:DoPeriodicTask(0.5, AntiStuckWatchdog, 1.0)
+
+        -- 离开加载区休眠再唤醒时复位状态机与卡死计时，彻底杜绝醒来石化
+        inst.OnEntityWake = function(ent)
+            ent._stuck_ticks = 0
+            ent._busy_ticks = 0
+            ent._last_check_x, _, ent._last_check_z = ent.Transform:GetWorldPosition()
+            if ent.sg ~= nil and ent.components.health ~= nil and not ent.components.health:IsDead() then
+                if ent.sg:HasStateTag("busy") and not ent.sg:HasStateTag("dead") then
+                    ent.sg:GoToState("idle")
+                end
+            end
+        end
 
         return inst
     end
