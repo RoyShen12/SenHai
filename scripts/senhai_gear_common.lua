@@ -271,24 +271,28 @@ function M.MakeIndestructibleArmor(inst, on_refresh)
     -- 兜底防旧版或外部钩子触发 OnFinished 直接删实体
     local old_onfinished = armor.onfinished
     armor.onfinished = function(ent)
+        if ent == nil or not ent:IsValid() or ent._senhai_onfinished_guard then
+            return
+        end
+        ent._senhai_onfinished_guard = true
         if old_onfinished ~= nil then
             old_onfinished(ent)
         end
-        if not ent:IsValid() then
-            return
+        if ent:IsValid() then
+            if ent.components.armor ~= nil then
+                ent.components.armor.condition = 0
+                ent.components.armor:SetAbsorption(0)
+            end
+            if on_refresh ~= nil then
+                on_refresh(ent)
+            end
+            local owner = ent.components.inventoryitem ~= nil and ent.components.inventoryitem:GetGrandOwner() or nil
+            if owner ~= nil and owner:IsValid() and owner:HasTag("player") then
+                Helper.SafeSay(owner, I18N.Get().GEAR_BROKEN)
+                M.RefreshPlayerSetBonus(owner)
+            end
         end
-        if ent.components.armor ~= nil then
-            ent.components.armor.condition = 0
-            ent.components.armor:SetAbsorption(0)
-        end
-        if on_refresh ~= nil then
-            on_refresh(ent)
-        end
-        local owner = ent.components.inventoryitem ~= nil and ent.components.inventoryitem:GetGrandOwner() or nil
-        if owner ~= nil and owner:IsValid() and owner:HasTag("player") then
-            Helper.SafeSay(owner, I18N.Get().GEAR_BROKEN)
-            M.RefreshPlayerSetBonus(owner)
-        end
+        ent._senhai_onfinished_guard = nil
     end
 end
 

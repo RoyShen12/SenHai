@@ -57,11 +57,17 @@ local function RefreshShirtStats(inst)
 
     local broken = inst.components.armor ~= nil and (inst.components.armor.condition or 0) <= 0
     if inst.components.armor ~= nil then
-        local old_max = inst.components.armor.maxcondition or props.max_condition
-        local pct = old_max > 0 and (inst.components.armor.condition / old_max) or 1
-        inst.components.armor.maxcondition = props.max_condition
-        inst.components.armor:SetPercent(math.max(0, math.min(1, pct)))
-        inst.components.armor:SetAbsorption(broken and 0 or props.absorb)
+        local armor = inst.components.armor
+        local old_max = armor.maxcondition or props.max_condition
+        armor.maxcondition = props.max_condition
+        if broken then
+            -- 0 耐久休眠态绝不可调用 SetPercent(0)/SetCondition(0)，否则会再次触发 onfinished 导致无限递归崩溃！
+            armor.condition = 0
+        elseif old_max ~= props.max_condition and old_max > 0 then
+            local pct = math.max(0.001, math.min(1, armor.condition / old_max))
+            armor:SetPercent(pct)
+        end
+        armor:SetAbsorption(broken and 0 or props.absorb)
     end
 
     if inst.components.planardefense ~= nil then
