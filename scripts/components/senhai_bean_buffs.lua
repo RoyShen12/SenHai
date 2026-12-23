@@ -65,7 +65,37 @@ local SenHaiBeanBuffs = Class(function(self, inst)
     self._tick_task = self.inst:DoPeriodicTask(2.0, function()
         self:TickTempTimers(2.0)
     end)
+
+    -- 初次进世界 1 秒后主动给该玩家客机同步一次当前七色魔豆状态
+    self.inst:DoTaskInTime(1.0, function(p)
+        if p:IsValid() and p.components ~= nil and p.components.senhai_bean_buffs ~= nil then
+            p.components.senhai_bean_buffs:PushStatusToClient()
+        end
+    end)
 end)
+
+function SenHaiBeanBuffs:EncodeStatusPayload()
+    local parts = {}
+    for _, color in ipairs(BeanData.BEAN_ORDER) do
+        local cnt = math.max(0, math.floor(self.counts[color] or 0))
+        local left = math.max(0, math.ceil(self.temp_left[color] or 0))
+        table.insert(parts, tostring(cnt) .. ":" .. tostring(left))
+    end
+    return table.concat(parts, ",")
+end
+
+function SenHaiBeanBuffs:PushStatusToClient()
+    local p = self.inst
+    if p == nil or not p:IsValid() or p.userid == nil or p.userid == "" then
+        return
+    end
+    if SendModRPCToClient ~= nil and GetClientModRPC ~= nil then
+        local rpc = GetClientModRPC("senhai", "SyncBeanStatus")
+        if rpc ~= nil then
+            SendModRPCToClient(rpc, p.userid, self:EncodeStatusPayload())
+        end
+    end
+end
 
 function SenHaiBeanBuffs:OnRemoveFromEntity()
     if self._tick_task ~= nil then
@@ -354,12 +384,14 @@ function SenHaiBeanBuffs:TickTempTimers(dt)
     if self.inst == nil or not self.inst:IsValid() or self.inst:HasTag("playerghost") then
         return
     end
+    local any_expired = false
     for _, color in ipairs(BeanData.BEAN_ORDER) do
         local left = self.temp_left[color] or 0
         if left > 0 then
             left = left - dt
             if left <= 0 then
                 self.temp_left[color] = 0
+                any_expired = true
                 self:ApplyColorEffects(color, true)
                 local def = BeanData.BEANS[color]
                 if def ~= nil then
@@ -369,6 +401,9 @@ function SenHaiBeanBuffs:TickTempTimers(dt)
                 self.temp_left[color] = left
             end
         end
+    end
+    if any_expired then
+        self:PushStatusToClient()
     end
 end
 
@@ -416,6 +451,7 @@ function SenHaiBeanBuffs:EatBean(color)
         msg = string.format("%s [%s: %s]", base_say, bname, progress)
     end
     Helper.SafeSay(self.inst, msg)
+    self:PushStatusToClient()
 end
 
 function SenHaiBeanBuffs:GetStatusSummary()
@@ -483,6 +519,7 @@ function SenHaiBeanBuffs:OnLoad(data)
     self.inst:DoTaskInTime(0, function()
         if self.inst:IsValid() then
             self:ReapplyAll(true)
+            self:PushStatusToClient()
         end
     end)
 end

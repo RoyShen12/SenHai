@@ -1290,3 +1290,45 @@ do
     AddStategraphActionHandler("wilson", GLOBAL.ActionHandler(ACTIONS.SENHAI_GACHA_ROLL10, "give"))
     AddStategraphActionHandler("wilson_client", GLOBAL.ActionHandler(ACTIONS.SENHAI_GACHA_ROLL10, "give"))
 end
+
+-- ======================== 8. 七色魔豆 HUD 实时同步与可拖动图鉴面板 ========================
+AddModRPCHandler("senhai", "RequestBeanStatus", function(player)
+    if player ~= nil and player:IsValid() and player.components ~= nil and player.components.senhai_bean_buffs ~= nil then
+        player.components.senhai_bean_buffs:PushStatusToClient()
+    end
+end)
+
+AddClientModRPCHandler("senhai", "SyncBeanStatus", function(payload)
+    local p = GLOBAL.ThePlayer
+    if p == nil or not p:IsValid() or type(payload) ~= "string" then
+        return
+    end
+    local cache = {}
+    local idx = 1
+    for part in string.gmatch(payload, "[^,]+") do
+        local color = BeanData.BEAN_ORDER[idx]
+        if color ~= nil then
+            local cs, ts = string.match(part, "^(%d+):(%d+)$")
+            cache[color] = {
+                count = GLOBAL.tonumber(cs) or 0,
+                temp_left = GLOBAL.tonumber(ts) or 0,
+            }
+        end
+        idx = idx + 1
+    end
+    p._senhai_bean_cache = cache
+    p:PushEvent("senhai_beans_updated")
+end)
+
+if not TheNet:IsDedicated() then
+    local SenHaiBeanHud = require("widgets/senhai_bean_hud")
+    AddClassPostConstruct("widgets/controls", function(self)
+        local mode = TheNet ~= nil and TheNet:GetServerGameMode() or ""
+        if mode == "quagmire" or mode == "lavaarena" then
+            return
+        end
+        if self.owner ~= nil and self.top_root ~= nil and self.senhai_bean_hud == nil then
+            self.senhai_bean_hud = self.top_root:AddChild(SenHaiBeanHud(self.owner))
+        end
+    end)
+end

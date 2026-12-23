@@ -12,7 +12,7 @@ local desc_zh = [[
 - 时刻发光、移速加成、内置斧/镐/桨；自动拾取（Lv.20解锁采摘，主动丢弃不拾取）
 - Lv.10 起解锁 9 种奇魔猪伙伴，各带专属技能
 - 空手右键已装备的武器打开转盘：切换锤铲 / 自动拾取 / 猪猪灵 / 队友传送
-- 击杀 Boss 掉落七色魔豆（1颗临时Buff，吃满3颗永久生效，聊天输 #bean 查进度）
+- 击杀 Boss 掉落七色魔豆（1颗临时Buff，吃满3颗永久生效，顶部悬浮徽章随时点开查看进度与效果，也可输 #bean）
 - Boss 每次被击杀下次刷新会更强，上限与幅度可调
 - 配套奇魔猪头套、T 恤（可喂食升级、3 款免费皮肤可切、穿戴套装联动）与 24 格可拖动可调保鲜猪猪背包
 - 营地建造「奇魔猪摇奖机」（科学机器解锁）：击杀怪物与 Boss 掉落「猪猪币」，左键单抽/右键十连抽，拾取扭蛋右键拆开直接入包（含全图鉴 650+ 道具与七色魔豆）
@@ -27,13 +27,13 @@ local desc_en = [[
 - Right-click equipped staff to open native wheel: Hammer/Shovel, Auto-Pickup, Companions, Teammate Teleport
 - Matching Kimoju Hood & T-Shirt (feed to level up, 3 free skins via crafting/Sweeper, set bonuses) + 24-slot draggable Piggy Backpack with configurable freshness
 - Build the Piggy Gacha Machine (Science Machine): mobs & bosses drop Piggy Coins; left-click x1 or right-click x10, then pick up & open capsules directly into inventory (650+ items & Magic Beans)
-- Bosses drop 7 Magic Beans (1 for temp buff, 3 for permanent; type #bean in chat) and grow stronger each defeat up to a configurable cap
+- Bosses drop 7 Magic Beans (1 for temp buff, 3 for permanent; draggable top HUD badge opens the full progress & effect panel anytime, or type #bean)
 - Individual vanilla gear buffs (Krampus Sack, Marble/Thulecite/Wigfrid Helms, etc.) are configurable separately]]
 
 description = is_uploader and (desc_zh .. "\n\n---\n\n" .. desc_en) or (is_zh and desc_zh or desc_en)
 
 author = "吵吵机器人"
-version = "3.1.3"
+version = "3.1.4"
 forumthread = ""
 
 dst_compatible = true
